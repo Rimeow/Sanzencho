@@ -1,0 +1,1031 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f4efe3">
+  <meta name="description" content="参禅町 Sanzencho —— 沉静、温暖、本地优先的个人日程工作台。">
+  <title>参禅町 Sanzencho · 个人日程工作台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%232f5d4f'/%3E%3Cpath d='M10 25.5h20' stroke='%23f7f1e4' stroke-width='2' stroke-linecap='round'/%3E%3Cpath d='M13.8 25.5a6.2 6.2 0 0 1 12.4 0Z' fill='%23f7f1e4'/%3E%3C/svg%3E">
+  <script>
+    // 更名兼容：把旧名称下的本地数据复制到新键，并在首帧前恢复主题，避免深色模式闪白。
+    (function () {
+      var legacyKeys = {
+        'dayflow.v1': 'sanzencho.v1',
+        'dayflow.background.v1': 'sanzencho.background.v1',
+        'dayflow.account.v1': 'sanzencho.account.v1',
+        'dayflow.account.owner.v1': 'sanzencho.account.owner.v1',
+        'dayflow.account.base.v1': 'sanzencho.account.base.v1'
+      };
+      try {
+        Object.keys(legacyKeys).forEach(function (oldKey) {
+          var newKey = legacyKeys[oldKey];
+          if (localStorage.getItem(newKey) === null) {
+            var oldValue = localStorage.getItem(oldKey);
+            if (oldValue !== null) localStorage.setItem(newKey, oldValue);
+          }
+          if (localStorage.getItem(newKey) !== null) localStorage.removeItem(oldKey);
+        });
+        var raw = localStorage.getItem('sanzencho.v1');
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          var savedTheme = parsed && parsed.settings && parsed.settings.theme;
+          if (savedTheme === 'dark' || savedTheme === 'light') {
+            document.documentElement.dataset.theme = savedTheme;
+          }
+        }
+      } catch (err) { /* 忽略：数据损坏时由 store 统一回退 */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <!-- 内联 SVG 图标库（无任何外链资源） -->
+  <svg xmlns="http://www.w3.org/2000/svg" class="svg-sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-logo" viewBox="0 0 40 40">
+      <circle cx="20" cy="20" r="17.5" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".55"/>
+      <path d="M10.5 25.5h19" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      <path d="M13.8 25.5a6.2 6.2 0 0 1 12.4 0Z" fill="currentColor"/>
+      <path d="M9 30h22" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".45"/>
+      <path d="M20 9.4v3.2M12.3 12.4l2 2.2M27.7 12.4l-2 2.2M8.4 19.8h2.6M29 19.8h2.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>
+    </symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="4"/>
+      <path d="M12 2.8v2.2M12 19v2.2M2.8 12H5M19 12h2.2M5.5 5.5l1.6 1.6M16.9 16.9l1.6 1.6M18.5 5.5l-1.6 1.6M7.1 16.9l-1.6 1.6"/>
+    </symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24">
+      <path d="M20.2 14.6A8.6 8.6 0 0 1 9.4 3.8a8.6 8.6 0 1 0 10.8 10.8Z"/>
+    </symbol>
+    <symbol id="i-today" viewBox="0 0 24 24">
+      <path d="M3.5 19.5h17"/>
+      <path d="M7.8 19.5a4.2 4.2 0 0 1 8.4 0"/>
+      <path d="M12 5.5v2.2M5.6 9.4l1.5 1.5M18.4 9.4l-1.5 1.5M2.8 15.2h1.8M19.4 15.2h1.8"/>
+      <path d="M6.5 22h11" opacity=".45"/>
+    </symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24">
+      <rect x="3.5" y="5" width="17" height="15.5" rx="2.6"/>
+      <path d="M3.5 10h17M8 3v4M16 3v4"/>
+      <path d="M8 14h2M14 14h2M8 17.2h2"/>
+    </symbol>
+    <symbol id="i-tasks" viewBox="0 0 24 24">
+      <rect x="4" y="4" width="16" height="16" rx="3.2"/>
+      <path d="M8.2 12.2l2.6 2.6 5-5.4"/>
+    </symbol>
+    <symbol id="i-note" viewBox="0 0 24 24">
+      <path d="M6 3.5h9l4 4V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/>
+      <path d="M15 3.5V8h4M8.5 12.5h7M8.5 16h4.8"/>
+    </symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24">
+      <path d="M4 7h8.5M17.5 7H20M4 17h2.5M11.5 17H20"/>
+      <circle cx="15" cy="7" r="2.3"/>
+      <circle cx="9" cy="17" r="2.3"/>
+    </symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24">
+      <path d="M12 5v14M5 12h14"/>
+    </symbol>
+    <symbol id="i-chev-left" viewBox="0 0 24 24">
+      <path d="M14.5 6l-6 6 6 6"/>
+    </symbol>
+    <symbol id="i-chev-right" viewBox="0 0 24 24">
+      <path d="M9.5 6l6 6-6 6"/>
+    </symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24">
+      <path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/>
+      <path d="M13.5 6.5l3 3"/>
+    </symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24">
+      <path d="M4 7h16M9 7V4.5h6V7M6.5 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4l.8-12M10 11v5.5M14 11v5.5"/>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 24 24">
+      <path d="M5 12.5l4.5 4.5L19 7"/>
+    </symbol>
+    <symbol id="i-x" viewBox="0 0 24 24">
+      <path d="M6 6l12 12M18 6L6 18"/>
+    </symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="8.5"/>
+      <path d="M12 7.2v5.1l3.4 2"/>
+    </symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24">
+      <path d="M12 21s6.5-5.7 6.5-11a6.5 6.5 0 1 0-13 0C5.5 15.3 12 21 12 21Z"/>
+      <circle cx="12" cy="10" r="2.3"/>
+    </symbol>
+    <symbol id="i-play" viewBox="0 0 24 24">
+      <path d="M8 5.4v13.2L18.6 12 8 5.4Z" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24">
+      <rect x="7" y="5" width="3.6" height="14" rx="1" fill="currentColor" stroke="none"/>
+      <rect x="13.4" y="5" width="3.6" height="14" rx="1" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24">
+      <path d="M4.6 12a7.4 7.4 0 1 0 2.3-5.4"/>
+      <path d="M4.5 4.4v4.2h4.2"/>
+    </symbol>
+    <symbol id="i-timer" viewBox="0 0 24 24">
+      <circle cx="12" cy="13.4" r="7.3"/>
+      <path d="M12 9.7v3.9l2.6 1.6M9.5 2.8h5M12 2.8v3.2M18.2 7.3l1.3-1.3"/>
+    </symbol>
+    <symbol id="i-download" viewBox="0 0 24 24">
+      <path d="M12 4v10.5M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/>
+    </symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24">
+      <path d="M12 15V4.5M7.5 9L12 4.5 16.5 9M5 19.5h14"/>
+    </symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24">
+      <path d="M12 3.4l7 2.8v5.3c0 4.3-2.9 7.6-7 8.9-4.1-1.3-7-4.6-7-8.9V6.2l7-2.8Z"/>
+      <path d="M9 12l2.2 2.2 4-4.2"/>
+    </symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24">
+      <path d="M12 4l9 15.5H3L12 4Z"/>
+      <path d="M12 10v4.5"/>
+      <circle cx="12" cy="17.2" r=".9" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24">
+      <path d="M5 12h14M13.5 6.5L19 12l-5.5 5.5"/>
+    </symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24">
+      <rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/>
+      <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>
+    </symbol>
+    <symbol id="i-circle-check" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="8.5"/>
+      <path d="M8 12.3l2.7 2.7 5.3-5.6"/>
+    </symbol>
+    <symbol id="i-info" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="8.5"/>
+      <path d="M12 11v5"/>
+      <circle cx="12" cy="8" r=".9" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-leaf" viewBox="0 0 24 24">
+      <path d="M5.5 18.5c0-7.5 4.8-12.5 13-12.5 0 8.3-4.7 13-12.5 13"/>
+      <path d="M5.5 18.5c2.8-4 6.3-6.8 10.5-8.3"/>
+    </symbol>
+    <symbol id="i-search" viewBox="0 0 24 24">
+      <circle cx="11" cy="11" r="6.6"/>
+      <path d="M15.8 15.8L20.5 20.5"/>
+    </symbol>
+    <symbol id="i-image" viewBox="0 0 24 24">
+      <rect x="3.5" y="5" width="17" height="14" rx="2.6"/>
+      <circle cx="8.5" cy="9.5" r="1.4"/>
+      <path d="M4.5 17l4.2-4.2 3.1 3 2.6-2.6 4.6 4.3"/>
+    </symbol>
+    <symbol id="i-user" viewBox="0 0 24 24">
+      <circle cx="12" cy="8.2" r="3.4"/>
+      <path d="M5 19.4c.8-3.2 3.4-5.2 7-5.2s6.2 2 7 5.2"/>
+    </symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24">
+      <rect x="3.5" y="5.5" width="17" height="13" rx="2.4"/>
+      <path d="M4.5 7.5L12 13l7.5-5.5"/>
+    </symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24">
+      <rect x="3.5" y="4.8" width="17" height="11" rx="2"/>
+      <path d="M8.5 20h7M12 15.8V20"/>
+    </symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24">
+      <path d="M10 4.5H6.5A1.5 1.5 0 0 0 5 6v12a1.5 1.5 0 0 0 1.5 1.5H10"/>
+      <path d="M14.5 8l4 4-4 4M8.5 12h10"/>
+    </symbol>
+  </svg>
+
+  <div class="app" id="app">
+    <!-- 左侧导航（窄屏时变为底部导航） -->
+    <aside class="sidebar" id="app-sidebar" aria-label="侧边导航">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg class="brand-svg" viewBox="0 0 40 40"><use href="#i-logo"></use></svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">参禅町</span>
+          <span class="brand-sub">SANZENCHO</span>
+        </span>
+      </div>
+      <p class="brand-tagline">个人日程工作台</p>
+
+      <nav class="nav" aria-label="主导航">
+        <button type="button" class="nav-item is-active" data-view="today" aria-current="page">
+          <svg class="icon nav-icon" aria-hidden="true"><use href="#i-today"></use></svg>
+          <span class="nav-label">今日</span>
+        </button>
+        <button type="button" class="nav-item" data-view="calendar">
+          <svg class="icon nav-icon" aria-hidden="true"><use href="#i-calendar"></use></svg>
+          <span class="nav-label">日历</span>
+        </button>
+        <button type="button" class="nav-item" data-view="tasks">
+          <svg class="icon nav-icon" aria-hidden="true"><use href="#i-tasks"></use></svg>
+          <span class="nav-label">待办</span>
+          <span class="nav-badge" id="nav-task-badge" hidden></span>
+        </button>
+        <button type="button" class="nav-item" data-view="notes">
+          <svg class="icon nav-icon" aria-hidden="true"><use href="#i-note"></use></svg>
+          <span class="nav-label">随记</span>
+        </button>
+      </nav>
+
+      <div class="side-spacer"></div>
+
+      <div class="side-mascot" aria-hidden="true">
+        <img src="./resource/SQ/SQ1.webp" alt="" width="512" height="512" loading="lazy" decoding="async" draggable="false">
+      </div>
+
+      <div class="side-foot">
+        <button type="button" class="side-settings" id="open-settings" aria-label="打开设置与备份">
+          <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>
+          <span class="side-settings-label">
+            <span class="label-wide">设置与备份</span>
+            <span class="label-narrow">设置</span>
+          </span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 中间主内容 -->
+    <div class="main" id="main-pane">
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="topbar-kicker">SANZENCHO</span>
+          <span class="topbar-slash" aria-hidden="true">/</span>
+          <span class="topbar-view" id="topbar-view">今日</span>
+        </div>
+        <div class="topbar-right">
+          <span class="shortcut-hint" aria-hidden="true">
+            <kbd>N</kbd> 新增日程 <span class="hint-dot">·</span> <kbd>T</kbd> 新增待办
+          </span>
+          <button type="button" class="icon-btn account-toggle" id="account-toggle" aria-label="登录或注册" title="登录 / 注册">
+            <span class="account-avatar account-avatar--sm" id="account-avatar" aria-hidden="true">
+              <svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg>
+            </span>
+          </button>
+          <button type="button" class="icon-btn bg-picker-toggle" id="bg-picker-toggle" aria-label="切换氛围背景" title="切换氛围背景">
+            <svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg>
+          </button>
+          <button type="button" class="icon-btn theme-toggle" id="theme-toggle" aria-label="切换到深色主题" title="切换到深色主题">
+            <svg class="icon icon-sun" aria-hidden="true"><use href="#i-sun"></use></svg>
+            <svg class="icon icon-moon" aria-hidden="true"><use href="#i-moon"></use></svg>
+          </button>
+        </div>
+      </header>
+      <div class="views" id="view-root"></div>
+    </div>
+
+    <!-- 右侧工作台（所有视图可见） -->
+    <aside class="workbench" aria-label="今日工作台">
+      <section class="wb-card focus-card" id="focus-card" data-phase="idle" aria-labelledby="focus-heading">
+        <header class="wb-head">
+          <div>
+            <p class="eyebrow">FOCUS</p>
+            <h2 class="wb-title serif" id="focus-heading">专注计时</h2>
+          </div>
+          <div class="focus-head-side">
+            <img class="focus-mascot" id="focus-mascot" src="./resource/SQ/SQ8.webp" alt="" width="512" height="512" loading="lazy" decoding="async" draggable="false" hidden>
+            <span class="status-pill" id="focus-status-label">准备开始</span>
+          </div>
+        </header>
+
+        <div class="focus-durations" id="focus-durations" role="group" aria-label="选择专注时长">
+          <button type="button" class="focus-chip" data-minutes="25" aria-pressed="true">25<span>分钟</span></button>
+          <button type="button" class="focus-chip" data-minutes="45" aria-pressed="false">45<span>分钟</span></button>
+          <button type="button" class="focus-chip" data-minutes="60" aria-pressed="false">60<span>分钟</span></button>
+        </div>
+
+        <div class="focus-stage">
+          <svg class="focus-ring" viewBox="0 0 140 140" aria-hidden="true">
+            <circle class="focus-ring-track" cx="70" cy="70" r="56"></circle>
+            <circle class="focus-ring-progress" id="focus-ring-progress" cx="70" cy="70" r="56"></circle>
+          </svg>
+          <div class="focus-center">
+            <span class="focus-time serif" id="focus-time" role="timer">25:00</span>
+            <span class="focus-caption" id="focus-caption">分钟专注</span>
+          </div>
+        </div>
+
+        <div class="focus-controls">
+          <button type="button" class="btn btn-primary focus-toggle" id="focus-toggle" aria-label="开始专注">
+            <svg class="icon" aria-hidden="true"><use id="focus-toggle-icon" href="#i-play"></use></svg>
+            <span id="focus-toggle-label">开始</span>
+          </button>
+          <button type="button" class="btn btn-ghost focus-reset" id="focus-reset" aria-label="重置专注计时" disabled>
+            <svg class="icon" aria-hidden="true"><use href="#i-reset"></use></svg>
+            <span>重置</span>
+          </button>
+        </div>
+        <p class="focus-hint" id="focus-hint">选择时长，开始一段不被打扰的时间。</p>
+      </section>
+
+      <section class="wb-card summary-card" aria-labelledby="summary-heading">
+        <header class="wb-head">
+          <div>
+            <p class="eyebrow">TODAY</p>
+            <h2 class="wb-title serif" id="summary-heading">今日小结</h2>
+          </div>
+          <span class="summary-date" id="summary-date"></span>
+        </header>
+
+        <div class="summary-stats">
+          <div class="stat">
+            <span class="stat-value serif" id="summary-events">0</span>
+            <span class="stat-label">今日日程</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value serif" id="summary-tasks">0 / 0</span>
+            <span class="stat-label">待办完成</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value serif"><span id="summary-focus">0</span><small>分</small></span>
+            <span class="stat-label">专注时长</span>
+          </div>
+        </div>
+
+        <div class="rate-block">
+          <div class="rate-head">
+            <span class="rate-label">今日待办完成率</span>
+            <span class="rate-value serif" id="summary-rate">0%</span>
+          </div>
+          <div class="progress" id="summary-progress" role="progressbar" aria-label="今日待办完成率" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span class="progress-fill" id="summary-progress-fill"></span>
+          </div>
+          <p class="rate-note" id="summary-rate-note">今天暂无到期待办</p>
+        </div>
+
+        <p class="summary-week" id="summary-week"></p>
+      </section>
+
+      <section class="wb-card upcoming-card" aria-labelledby="upcoming-heading">
+        <header class="wb-head">
+          <div>
+            <p class="eyebrow">UP NEXT</p>
+            <h2 class="wb-title serif" id="upcoming-heading">即将到来</h2>
+          </div>
+          <span class="summary-date">未来 3 天</span>
+        </header>
+        <div class="upcoming-list" id="upcoming-list"></div>
+      </section>
+
+      <section class="wb-card data-card" aria-labelledby="data-heading">
+        <header class="wb-head">
+          <div>
+            <p class="eyebrow">BACKUP</p>
+            <h2 class="wb-title serif" id="data-heading">数据安全</h2>
+          </div>
+          <svg class="icon wb-head-icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+        </header>
+        <p class="data-lead">数据只保存在此浏览器。定期导出一份备份，换设备也安心。</p>
+        <div class="data-actions">
+          <button type="button" class="btn btn-soft btn-sm" id="quick-export">
+            <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>导出备份
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="quick-import">
+            <svg class="icon" aria-hidden="true"><use href="#i-upload"></use></svg>导入备份
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="quick-settings" aria-label="打开设置与恢复">
+            <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>设置
+          </button>
+        </div>
+        <p class="data-status" id="data-card-status" role="status" hidden></p>
+      </section>
+    </aside>
+  </div>
+
+  <!-- 新增 / 编辑日程弹窗 -->
+  <dialog class="modal" id="event-dialog" aria-labelledby="event-dialog-title">
+    <form class="modal-card" id="event-form" novalidate>
+      <header class="modal-head">
+        <div>
+          <p class="eyebrow">SCHEDULE</p>
+          <h2 class="modal-title serif" id="event-dialog-title">新增日程</h2>
+        </div>
+        <button type="button" class="icon-btn" data-dialog-close aria-label="关闭弹窗">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </header>
+      <div class="form-body">
+        <div class="field">
+          <label for="event-title">标题 <span class="req" aria-hidden="true">*</span></label>
+          <input id="event-title" name="title" type="text" maxlength="100" placeholder="例如：与设计团队评审首页" autocomplete="off" aria-describedby="event-title-error">
+          <p class="field-error" id="event-title-error" hidden></p>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="event-date">日期 <span class="req" aria-hidden="true">*</span></label>
+            <input id="event-date" name="date" type="date" aria-describedby="event-date-error">
+            <p class="field-error" id="event-date-error" hidden></p>
+          </div>
+          <div class="field">
+            <label for="event-category">类别</label>
+            <span class="select-wrap">
+              <select id="event-category" name="category" aria-describedby="event-category-error">
+                <option value="work">工作</option>
+                <option value="study">学习</option>
+                <option value="life">生活</option>
+                <option value="health">健康</option>
+                <option value="other">其他</option>
+              </select>
+            </span>
+            <p class="field-error" id="event-category-error" hidden></p>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="event-start">开始时间 <span class="req" aria-hidden="true">*</span></label>
+            <input id="event-start" name="start" type="time" step="300" aria-describedby="event-start-error">
+            <p class="field-error" id="event-start-error" hidden></p>
+          </div>
+          <div class="field">
+            <label for="event-end">结束时间 <span class="req" aria-hidden="true">*</span></label>
+            <input id="event-end" name="end" type="time" step="300" aria-describedby="event-end-error">
+            <p class="field-error" id="event-end-error" hidden></p>
+          </div>
+        </div>
+        <p class="conflict-hint" id="event-conflict-hint" hidden></p>
+        <div class="field">
+          <label for="event-location">地点 <span class="optional">可选</span></label>
+          <input id="event-location" name="location" type="text" maxlength="120" placeholder="线上 / 书房 / 咖啡馆…" autocomplete="off" aria-describedby="event-location-error">
+          <p class="field-error" id="event-location-error" hidden></p>
+        </div>
+        <div class="field">
+          <label for="event-note">备注 <span class="optional">可选</span></label>
+          <textarea id="event-note" name="note" rows="3" maxlength="1000" placeholder="记下需要提前准备的东西…" aria-describedby="event-note-error"></textarea>
+          <p class="field-error" id="event-note-error" hidden></p>
+        </div>
+        <p class="form-error" id="event-form-error" role="alert" hidden></p>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-dialog-close>取消</button>
+        <button type="submit" class="btn btn-primary" id="event-submit">保存日程</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- 新增 / 编辑待办弹窗 -->
+  <dialog class="modal modal--narrow" id="task-dialog" aria-labelledby="task-dialog-title">
+    <form class="modal-card" id="task-form" novalidate>
+      <header class="modal-head">
+        <div>
+          <p class="eyebrow">TASK</p>
+          <h2 class="modal-title serif" id="task-dialog-title">新增待办</h2>
+        </div>
+        <button type="button" class="icon-btn" data-dialog-close aria-label="关闭弹窗">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </header>
+      <div class="form-body">
+        <div class="field">
+          <label for="task-title">标题 <span class="req" aria-hidden="true">*</span></label>
+          <input id="task-title" name="title" type="text" maxlength="120" placeholder="例如：给客户回一封确认邮件" autocomplete="off" aria-describedby="task-title-error">
+          <p class="field-error" id="task-title-error" hidden></p>
+        </div>
+        <div class="field">
+          <div class="label-row">
+            <label for="task-due">到期日期 <span class="optional">可选</span></label>
+            <button type="button" class="link-btn" id="task-due-clear">不设日期</button>
+          </div>
+          <input id="task-due" name="dueDate" type="date" aria-describedby="task-due-error task-due-hint">
+          <p class="field-hint" id="task-due-hint">留空表示不设截止日期，也不会出现在“今天”筛选里。</p>
+          <p class="field-error" id="task-due-error" hidden></p>
+        </div>
+        <fieldset class="field fieldset">
+          <legend>优先级</legend>
+          <div class="segmented priority-options">
+            <label class="segmented-option">
+              <input type="radio" name="priority" value="high">
+              <span><i class="priority-dot p-high" aria-hidden="true"></i>高</span>
+            </label>
+            <label class="segmented-option">
+              <input type="radio" name="priority" value="medium" checked>
+              <span><i class="priority-dot p-medium" aria-hidden="true"></i>中</span>
+            </label>
+            <label class="segmented-option">
+              <input type="radio" name="priority" value="low">
+              <span><i class="priority-dot p-low" aria-hidden="true"></i>低</span>
+            </label>
+          </div>
+          <p class="field-error" id="task-priority-error" hidden></p>
+        </fieldset>
+        <p class="form-error" id="task-form-error" role="alert" hidden></p>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-dialog-close>取消</button>
+        <button type="submit" class="btn btn-primary" id="task-submit">保存待办</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- 设置与数据弹窗 -->
+  <dialog class="modal modal--wide" id="settings-dialog" aria-labelledby="settings-title">
+    <div class="modal-card settings-card">
+      <header class="modal-head">
+        <div>
+          <p class="eyebrow">PREFERENCES &amp; DATA</p>
+          <h2 class="modal-title serif" id="settings-title">设置与数据</h2>
+        </div>
+        <button type="button" class="icon-btn" data-dialog-close aria-label="关闭弹窗">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </header>
+      <div class="form-body settings-body">
+        <div class="setting-row account-setting-row">
+          <div class="setting-copy">
+            <span class="setting-name">参禅町账号</span>
+            <span class="setting-desc" id="settings-account-desc">登录后可跨设备同步日程、待办、随记与专注记录；未登录时仍只保存在本机。</span>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="settings-account-open">登录 / 注册</button>
+        </div>
+        <section class="settings-section" aria-labelledby="settings-pref-title">
+          <h3 class="settings-heading serif" id="settings-pref-title">偏好设置</h3>
+          <div class="setting-row">
+            <div class="setting-copy">
+              <span class="setting-name">界面主题</span>
+              <span class="setting-desc">浅色纸张或深色夜读，选择此刻喜欢的光线。</span>
+            </div>
+            <div class="segmented" id="settings-theme-group" role="group" aria-label="界面主题">
+              <button type="button" class="segmented-btn" data-theme-choice="light" aria-pressed="true">浅色</button>
+              <button type="button" class="segmented-btn" data-theme-choice="dark" aria-pressed="false">深色</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy">
+              <span class="setting-name">默认专注时长</span>
+              <span class="setting-desc">与工作台的时长选项保持同步，下次开始即生效。</span>
+            </div>
+            <div class="segmented" id="settings-focus-group" role="group" aria-label="默认专注时长">
+              <button type="button" class="segmented-btn" data-focus-pref="25" aria-pressed="true">25</button>
+              <button type="button" class="segmented-btn" data-focus-pref="45" aria-pressed="false">45</button>
+              <button type="button" class="segmented-btn" data-focus-pref="60" aria-pressed="false">60</button>
+            </div>
+          </div>
+          <p class="field-hint" id="settings-focus-hint" hidden>专注计时进行中，重置计时器后才可调整时长。</p>
+        </section>
+
+        <section class="settings-section" aria-labelledby="settings-data-title">
+          <h3 class="settings-heading serif" id="settings-data-title">数据与备份</h3>
+          <p class="settings-lead">未登录时，所有内容仅保存在这台浏览器的本地存储中（键名 <code>sanzencho.v1</code>）。登录后，日程、待办、随记与专注记录会同步到云端；你可以在「账号中心」导出或注销账号数据。</p>
+          <div class="settings-actions">
+            <button type="button" class="btn btn-soft" id="settings-export">
+              <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>导出备份 JSON
+            </button>
+            <button type="button" class="btn btn-ghost" id="settings-import">
+              <svg class="icon" aria-hidden="true"><use href="#i-upload"></use></svg>导入备份
+            </button>
+          </div>
+          <p class="settings-lead settings-lead--small">导入会校验文件结构并清洗字段；它会替换当前全部数据，因此会先请你确认。</p>
+
+          <div class="settings-danger">
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span class="setting-name">恢复示例数据</span>
+                <span class="setting-desc" id="settings-restore-desc">用一份相对今天生成的全新示例内容，覆盖当前所有日程、待办、随记与专注记录。</span>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" id="settings-restore">恢复示例数据</button>
+            </div>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span class="setting-name">清空所有数据</span>
+                <span class="setting-desc" id="settings-clear-desc">删除全部内容并将偏好重置为默认。操作前建议先导出备份。</span>
+              </div>
+              <button type="button" class="btn btn-danger-soft btn-sm" id="settings-clear">清空所有数据</button>
+            </div>
+          </div>
+          <p class="data-status" id="settings-import-status" role="status" hidden></p>
+        </section>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" class="btn btn-primary" data-dialog-close>完成</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <!-- 全部随记归档弹窗 -->
+  <dialog class="modal modal--archive" id="notes-archive-dialog" aria-labelledby="notes-archive-title">
+    <div class="modal-card notes-archive-card">
+      <header class="modal-head notes-archive-head">
+        <div class="notes-archive-heading">
+          <img class="notes-archive-mascot" src="./resource/SQ/SQ11.webp" alt="" width="512" height="512" loading="lazy" decoding="async" draggable="false" aria-hidden="true">
+          <div>
+            <p class="eyebrow">ARCHIVE</p>
+            <div class="notes-archive-title-row">
+              <h2 class="modal-title" id="notes-archive-title">全部随记</h2>
+              <span class="count-pill" id="notes-history-count">共 0 篇</span>
+            </div>
+          </div>
+        </div>
+        <div class="notes-archive-tools">
+          <div class="notes-search">
+            <svg class="icon notes-search-icon" aria-hidden="true"><use href="#i-search"></use></svg>
+            <input type="search" id="notes-history-search" class="notes-search-input" placeholder="搜索日期或内容…" autocomplete="off" aria-label="搜索历史随记">
+            <button type="button" id="notes-history-clear" class="notes-search-clear" aria-label="清空搜索" title="清空搜索" hidden>
+              <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+            </button>
+          </div>
+          <button type="button" class="icon-btn" data-dialog-close aria-label="关闭弹窗" autofocus>
+            <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+          </button>
+        </div>
+      </header>
+      <div class="notes-history notes-archive-body" id="notes-history-body"></div>
+    </div>
+  </dialog>
+
+  <!-- 氛围背景选择弹窗 -->
+  <dialog class="modal modal--bg" id="bg-dialog" aria-labelledby="bg-dialog-title">
+    <div class="modal-card bg-card">
+      <header class="modal-head">
+        <div>
+          <p class="eyebrow">AMBIENT BACKGROUND</p>
+          <h2 class="modal-title" id="bg-dialog-title">氛围背景</h2>
+        </div>
+        <button type="button" class="icon-btn" data-dialog-close aria-label="关闭弹窗">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </header>
+      <div class="form-body bg-body">
+        <div class="bg-toolbar">
+          <p class="bg-mode-note" id="bg-mode-note">当前：亮色模式 · 共 11 张 · 每 60 秒自动轮换</p>
+          <button type="button" class="bg-auto-toggle" id="bg-auto-toggle" aria-pressed="true">
+            <span class="bg-auto-track" aria-hidden="true"><span class="bg-auto-thumb"></span></span>
+            <span>自动轮换</span>
+          </button>
+        </div>
+        <div class="bg-grid" id="bg-grid" role="group" aria-label="选择氛围背景"></div>
+        <p class="bg-hint">同一张背景贯穿主区域、侧栏与右栏，各栏只以同色系的底色深浅和透明度区分；每 60 秒自动轮换，点选图片会固定当前背景。页面底色会随所选图片自动调整。</p>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 登录 / 注册 / 找回密码弹窗 -->
+  <dialog class="modal modal--account" id="auth-dialog" aria-labelledby="auth-title" data-no-backdrop-close>
+    <div class="modal-card account-modal-card">
+      <header class="modal-head">
+        <div>
+          <p class="eyebrow">SANZENCHO ACCOUNT</p>
+          <h2 class="modal-title serif" id="auth-title">登录参禅町</h2>
+        </div>
+        <button type="button" class="icon-btn" data-account-close aria-label="关闭弹窗">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </header>
+      <div class="form-body auth-body">
+        <p class="account-message" id="auth-message" role="status" aria-live="polite" hidden></p>
+
+        <section class="auth-view" data-auth-view="login">
+          <p class="auth-lead">登录后可在多台设备之间同步安排与记录；不登录也能继续本地使用。</p>
+          <form class="form-stack" id="login-form">
+            <div class="field">
+              <label for="login-email">邮箱</label>
+              <input type="email" id="login-email" name="email" autocomplete="email" maxlength="254" placeholder="name@example.com" required>
+            </div>
+            <div class="field">
+              <div class="label-row">
+                <label for="login-password">密码</label>
+                <button type="button" class="link-btn" data-auth-switch="forgot">忘记密码？</button>
+              </div>
+              <div class="password-wrap">
+                <input type="password" id="login-password" name="password" autocomplete="current-password" minlength="8" maxlength="72" placeholder="输入密码" required>
+                <button type="button" class="password-toggle" data-password-toggle="login-password" aria-label="显示密码">显示</button>
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block" id="login-submit">登录</button>
+          </form>
+          <p class="auth-switch">还没有账号？<button type="button" class="link-btn" data-auth-switch="register">创建一个账号</button></p>
+        </section>
+
+        <section class="auth-view" data-auth-view="register" hidden>
+          <p class="auth-lead">创建账号后，可将本机数据同步到云端，并在其他设备继续使用。</p>
+          <form class="form-stack" id="register-form">
+            <div class="field">
+              <label for="register-name">显示名称</label>
+              <input type="text" id="register-name" name="displayName" autocomplete="nickname" minlength="1" maxlength="32" placeholder="例如：林檎" required>
+            </div>
+            <div class="field">
+              <label for="register-email">邮箱</label>
+              <input type="email" id="register-email" name="email" autocomplete="email" maxlength="254" placeholder="name@example.com" required>
+            </div>
+            <div class="field">
+              <label for="register-password">密码</label>
+              <div class="password-wrap">
+                <input type="password" id="register-password" name="password" autocomplete="new-password" minlength="8" maxlength="72" placeholder="至少 8 位，包含字母和数字" required>
+                <button type="button" class="password-toggle" data-password-toggle="register-password" aria-label="显示密码">显示</button>
+              </div>
+              <p class="field-hint">至少 8 位，需同时包含字母和数字；请勿使用其他网站的相同密码。</p>
+            </div>
+            <div class="field">
+              <label for="register-confirm">确认密码</label>
+              <div class="password-wrap">
+                <input type="password" id="register-confirm" name="confirmPassword" autocomplete="new-password" minlength="8" maxlength="72" placeholder="再次输入密码" required>
+                <button type="button" class="password-toggle" data-password-toggle="register-confirm" aria-label="显示密码">显示</button>
+              </div>
+            </div>
+            <label class="agreement">
+              <input type="checkbox" id="register-agree" required>
+              <span>我已阅读并同意 <a href="./legal.html#terms" target="_blank" rel="noopener">《用户协议》</a> 与 <a href="./legal.html#privacy" target="_blank" rel="noopener">《隐私政策》</a></span>
+            </label>
+            <button type="submit" class="btn btn-primary btn-block" id="register-submit">创建账号</button>
+          </form>
+          <p class="auth-switch">已经有账号？<button type="button" class="link-btn" data-auth-switch="login">直接登录</button></p>
+        </section>
+
+        <section class="auth-view" data-auth-view="forgot" hidden>
+          <p class="auth-lead">输入注册邮箱，我们会发送一封包含重置链接的邮件。链接 30 分钟内有效。</p>
+          <form class="form-stack" id="forgot-form">
+            <div class="field">
+              <label for="forgot-email">注册邮箱</label>
+              <input type="email" id="forgot-email" name="email" autocomplete="email" maxlength="254" placeholder="name@example.com" required>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block" id="forgot-submit">发送重置邮件</button>
+          </form>
+          <p class="auth-switch">想起密码了？<button type="button" class="link-btn" data-auth-switch="login">返回登录</button></p>
+        </section>
+
+        <section class="auth-view" data-auth-view="verify" hidden>
+          <p class="auth-lead">验证邮件已发送至 <strong class="auth-email" id="verify-email"></strong>。请点击邮件中的链接完成邮箱验证，验证后即可登录并同步数据。</p>
+          <div class="auth-actions">
+            <button type="button" class="btn btn-primary btn-block" id="resend-verification">重新发送验证邮件</button>
+          </div>
+          <p class="auth-switch"><button type="button" class="link-btn" data-auth-switch="login">返回登录</button></p>
+        </section>
+
+        <section class="auth-view" data-auth-view="reset" hidden>
+          <p class="auth-lead">请设置一个新密码。重置成功后，其他设备上的登录会被退出。</p>
+          <form class="form-stack" id="reset-form">
+            <div class="field">
+              <label for="reset-password">新密码</label>
+              <div class="password-wrap">
+                <input type="password" id="reset-password" name="newPassword" autocomplete="new-password" minlength="8" maxlength="72" placeholder="至少 8 位，包含字母和数字" required>
+                <button type="button" class="password-toggle" data-password-toggle="reset-password" aria-label="显示密码">显示</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="reset-confirm">确认新密码</label>
+              <div class="password-wrap">
+                <input type="password" id="reset-confirm" name="confirmPassword" autocomplete="new-password" minlength="8" maxlength="72" placeholder="再次输入新密码" required>
+                <button type="button" class="password-toggle" data-password-toggle="reset-confirm" aria-label="显示密码">显示</button>
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block" id="reset-submit">保存新密码</button>
+          </form>
+          <p class="auth-switch"><button type="button" class="link-btn" data-auth-switch="login">返回登录</button></p>
+        </section>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 账号中心 -->
+  <dialog class="modal modal--account-center" id="account-dialog" aria-labelledby="account-title" data-no-backdrop-close>
+    <div class="modal-card account-center-card">
+      <header class="modal-head">
+        <div>
+          <p class="eyebrow">ACCOUNT CENTER</p>
+          <h2 class="modal-title serif" id="account-title">账号中心</h2>
+        </div>
+        <button type="button" class="icon-btn" data-account-close aria-label="关闭弹窗">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </header>
+
+      <div class="account-hero">
+        <span class="account-avatar account-avatar--lg" id="account-avatar-large" aria-hidden="true"></span>
+        <div class="account-hero-copy">
+          <h3 class="serif" id="account-name">参禅町用户</h3>
+          <p class="account-email" id="account-email"></p>
+          <p class="account-sync-state" id="account-sync-badge" data-state="synced">已与云端同步</p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm account-logout" id="account-logout">
+          <svg class="icon" aria-hidden="true"><use href="#i-logout"></use></svg>退出登录
+        </button>
+      </div>
+
+      <div class="account-tabs" role="tablist" aria-label="账号中心分区">
+        <button type="button" class="account-tab" role="tab" id="account-tab-profile" aria-controls="account-panel-profile" aria-selected="true" tabindex="0" data-account-tab="profile">个人资料</button>
+        <button type="button" class="account-tab" role="tab" id="account-tab-security" aria-controls="account-panel-security" aria-selected="false" tabindex="-1" data-account-tab="security">账号安全</button>
+        <button type="button" class="account-tab" role="tab" id="account-tab-sessions" aria-controls="account-panel-sessions" aria-selected="false" tabindex="-1" data-account-tab="sessions">登录设备</button>
+        <button type="button" class="account-tab" role="tab" id="account-tab-data" aria-controls="account-panel-data" aria-selected="false" tabindex="-1" data-account-tab="data">数据与同步</button>
+      </div>
+
+      <div class="account-body">
+        <p class="account-message" id="account-message" role="status" aria-live="polite" hidden></p>
+        <section class="account-panel" id="account-panel-profile" role="tabpanel" aria-labelledby="account-tab-profile" data-account-panel="profile">
+          <form class="form-stack" id="profile-form">
+            <div class="field">
+              <label for="profile-display-name">显示名称</label>
+              <input type="text" id="profile-display-name" name="displayName" autocomplete="nickname" minlength="1" maxlength="32" required>
+              <p class="field-hint">显示在顶部头像与账号中心，不会公开给其他用户。</p>
+            </div>
+            <fieldset class="fieldset">
+              <legend>头像</legend>
+              <div class="avatar-options">
+                <label class="avatar-option">
+                  <input type="radio" name="avatar" value="initial" checked>
+                  <span class="avatar-option-body">
+                    <span class="avatar-option-glyph" aria-hidden="true">A</span>
+                    <span class="avatar-option-name">首字母</span>
+                  </span>
+                </label>
+                <label class="avatar-option">
+                  <input type="radio" name="avatar" value="leaf">
+                  <span class="avatar-option-body">
+                    <svg class="icon" aria-hidden="true"><use href="#i-leaf"></use></svg>
+                    <span class="avatar-option-name">叶子</span>
+                  </span>
+                </label>
+                <label class="avatar-option">
+                  <input type="radio" name="avatar" value="sun">
+                  <span class="avatar-option-body">
+                    <svg class="icon" aria-hidden="true"><use href="#i-sun"></use></svg>
+                    <span class="avatar-option-name">日光</span>
+                  </span>
+                </label>
+                <label class="avatar-option">
+                  <input type="radio" name="avatar" value="moon">
+                  <span class="avatar-option-body">
+                    <svg class="icon" aria-hidden="true"><use href="#i-moon"></use></svg>
+                    <span class="avatar-option-name">月亮</span>
+                  </span>
+                </label>
+                <label class="avatar-option">
+                  <input type="radio" name="avatar" value="shield">
+                  <span class="avatar-option-body">
+                    <svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+                    <span class="avatar-option-name">盾牌</span>
+                  </span>
+                </label>
+              </div>
+            </fieldset>
+            <div class="avatar-upload">
+              <div class="avatar-upload-copy">
+                <span class="avatar-upload-title">自定义头像</span>
+                <span class="field-hint" id="avatar-upload-hint">支持 JPG、PNG、WebP；将居中裁成方形并压缩为 512×512 后保存。</span>
+              </div>
+              <div class="avatar-upload-actions">
+                <input type="file" id="avatar-file" class="sr-only" accept="image/jpeg,image/png,image/webp" tabindex="-1" aria-hidden="true">
+                <button type="button" class="btn btn-ghost btn-sm" id="avatar-upload-btn">
+                  <svg class="icon" aria-hidden="true"><use href="#i-upload"></use></svg>
+                  <span id="avatar-upload-label">上传图片</span>
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" id="avatar-reset-btn" hidden>恢复首字母头像</button>
+              </div>
+            </div>
+            <div class="account-readonly">
+              <span class="account-readonly-label">登录邮箱</span>
+              <strong id="profile-email"></strong>
+              <span class="field-hint">邮箱用于登录与找回密码；首版暂不支持修改登录邮箱。</span>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm" id="profile-submit">保存资料</button>
+          </form>
+        </section>
+
+        <section class="account-panel" id="account-panel-security" role="tabpanel" aria-labelledby="account-tab-security" data-account-panel="security" hidden>
+          <div class="account-section-copy">
+            <h3 class="serif">修改登录密码</h3>
+            <p>修改密码后，除当前设备外的其他登录设备会被退出。</p>
+          </div>
+          <form class="form-stack" id="change-password-form">
+            <div class="field">
+              <label for="current-password">当前密码</label>
+              <div class="password-wrap">
+                <input type="password" id="current-password" name="currentPassword" autocomplete="current-password" minlength="8" maxlength="72" required>
+                <button type="button" class="password-toggle" data-password-toggle="current-password" aria-label="显示密码">显示</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="new-password">新密码</label>
+              <div class="password-wrap">
+                <input type="password" id="new-password" name="newPassword" autocomplete="new-password" minlength="8" maxlength="72" placeholder="至少 8 位，包含字母和数字" required>
+                <button type="button" class="password-toggle" data-password-toggle="new-password" aria-label="显示密码">显示</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="confirm-new-password">确认新密码</label>
+              <div class="password-wrap">
+                <input type="password" id="confirm-new-password" name="confirmPassword" autocomplete="new-password" minlength="8" maxlength="72" required>
+                <button type="button" class="password-toggle" data-password-toggle="confirm-new-password" aria-label="显示密码">显示</button>
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm" id="change-password-submit">更新密码</button>
+          </form>
+        </section>
+
+        <section class="account-panel" id="account-panel-sessions" role="tabpanel" aria-labelledby="account-tab-sessions" data-account-panel="sessions" hidden>
+          <div class="account-section-head">
+            <div class="account-section-copy">
+              <h3 class="serif">登录设备</h3>
+              <p>这些设备当前可以访问你的账号。发现不认识的设备时，请退出它并修改密码。</p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" id="revoke-others">退出其他设备</button>
+          </div>
+          <div class="session-list" id="sessions-list"></div>
+          <p class="field-hint">公共电脑使用完毕后，请点击上方的「退出登录」。</p>
+        </section>
+
+        <section class="account-panel" id="account-panel-data" role="tabpanel" aria-labelledby="account-tab-data" data-account-panel="data" hidden>
+          <div class="account-data-grid">
+            <div class="sync-card">
+              <span class="eyebrow">CLOUD</span>
+              <h3 class="serif">云端同步</h3>
+              <p id="sync-summary">已与云端同步</p>
+              <p id="sync-counts" class="sync-counts"></p>
+              <div class="sync-actions">
+                <button type="button" class="btn btn-soft btn-sm" id="sync-now">立即同步</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="export-account-data">
+                  <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>导出账号数据
+                </button>
+              </div>
+            </div>
+            <div class="sync-card">
+              <span class="eyebrow">THIS DEVICE</span>
+              <h3 class="serif">本机数据</h3>
+              <p>登录状态下，本机修改会在约 2 秒后自动上传云端；离线时会保留待同步状态。</p>
+              <p id="local-counts" class="sync-counts"></p>
+            </div>
+          </div>
+
+          <div class="account-danger-zone">
+            <div class="account-section-copy">
+              <h3 class="serif">注销账号</h3>
+              <p>注销会永久删除账号资料、登录设备与云端同步数据。本机数据会保留为游客数据，此操作不可恢复。</p>
+            </div>
+            <form class="form-stack" id="delete-account-form">
+              <div class="field">
+                <label for="delete-password">当前密码</label>
+                <div class="password-wrap">
+                  <input type="password" id="delete-password" name="password" autocomplete="current-password" maxlength="72" required>
+                  <button type="button" class="password-toggle" data-password-toggle="delete-password" aria-label="显示密码">显示</button>
+                </div>
+              </div>
+              <label class="agreement">
+                <input type="checkbox" id="delete-account-ack" required>
+                <span>我确认永久注销账号，并删除云端数据与全部登录设备</span>
+              </label>
+              <button type="submit" class="btn btn-danger btn-sm" id="delete-account-submit">永久注销账号</button>
+            </form>
+          </div>
+        </section>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 首次登录 / 同步冲突的数据选择弹窗 -->
+  <dialog class="modal modal--sync-choice" id="sync-choice-dialog" aria-labelledby="sync-choice-title" aria-describedby="sync-choice-desc" data-no-backdrop-close>
+    <div class="modal-card sync-choice-card">
+      <header class="modal-head">
+        <div>
+          <p class="eyebrow">DATA SYNC</p>
+          <h2 class="modal-title serif" id="sync-choice-title">选择数据同步方式</h2>
+        </div>
+      </header>
+      <div class="form-body sync-choice-body">
+        <p class="sync-choice-desc" id="sync-choice-desc"></p>
+        <div class="sync-compare">
+          <div class="sync-compare-card">
+            <p class="eyebrow">THIS DEVICE</p>
+            <h3 class="serif">本机数据</h3>
+            <p id="sync-local-counts"></p>
+          </div>
+          <div class="sync-compare-card">
+            <p class="eyebrow">CLOUD</p>
+            <h3 class="serif">云端数据</h3>
+            <p id="sync-cloud-counts"></p>
+          </div>
+        </div>
+        <div class="sync-choice-options">
+          <button type="button" class="sync-choice-btn sync-choice-btn--primary" id="sync-merge">
+            <strong>合并数据（推荐）</strong>
+            <span>保留双方独有记录；同一条目以本机为准，合并后立即同步。</span>
+          </button>
+          <button type="button" class="sync-choice-btn" id="sync-use-cloud">
+            <strong>使用云端数据</strong>
+            <span>用云端快照替换本机当前数据。</span>
+          </button>
+          <button type="button" class="sync-choice-btn" id="sync-use-local">
+            <strong>使用本机数据</strong>
+            <span>用本机数据覆盖云端快照。</span>
+          </button>
+        </div>
+        <div class="sync-choice-foot">
+          <p class="field-hint">选择会立即执行且不会自动撤销；如不确定，可先取消，在「设置与备份」中导出一份本机备份。</p>
+          <button type="button" class="link-btn" id="sync-cancel">暂不处理</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 危险 / 重要操作确认弹窗 -->
+  <dialog class="modal modal--confirm" id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+    <div class="modal-card confirm-card">
+      <div class="confirm-icon" id="confirm-icon" aria-hidden="true">
+        <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+      </div>
+      <img class="confirm-mascot" id="confirm-mascot" alt="" width="512" height="512" loading="lazy" decoding="async" draggable="false" aria-hidden="true" hidden>
+      <h2 class="confirm-title serif" id="confirm-title">确认操作</h2>
+      <div class="confirm-message" id="confirm-message"></div>
+      <div class="confirm-actions">
+        <button type="button" class="btn btn-ghost" id="confirm-cancel">取消</button>
+        <button type="button" class="btn btn-danger" id="confirm-ok">确认</button>
+      </div>
+    </div>
+  </dialog>
+
+  <input type="file" id="import-file" accept=".json,application/json" class="sr-only" tabindex="-1" aria-hidden="true">
+  <div class="toast-region" id="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
