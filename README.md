@@ -102,27 +102,33 @@ npm test
 - `tests/store.test.mjs`：首次使用写入示例数据、已有数据不被覆盖、读写持久化、损坏 JSON 或非法结构回退、事件更新 / 删除持久化、专注时长累计、导入后重载、清空后保持为空并保留偏好、恢复示例数据、写入失败处理等。
 - `tests/account-core.test.mjs`：账号数据统计与判空、无基线二方合并、带基线的三方合并（一方修改、双方冲突、删除）、无效状态拒绝与脏条目清洗。
 - `tests/account.api.test.mjs`：通过真实监听端口的 Express 应用做 20 个后端集成测试，覆盖邮箱验证与 scrypt 存储、未验证邮箱重复注册防接管、登录 Cookie 属性、密码重置令牌一次性、多设备会话撤销、自定义头像上传与鉴权读取、资料 / 改密 / 注销级联与发件箱清理、数据版本冲突与跨用户隔离、导出、输入校验、Origin 校验、认证响应不返回令牌、开发发件箱显式开关与回环限制、限流与静态资源白名单（含目录穿越绕过回归）、数据库文件改名迁移等。
+- `tests/migrations.test.mjs`：由真实 SQLite 文件或内存连接验证全新数据库迁移到版本 1、已有数据库无损采用基线、重复启动幂等、多个迁移按编号执行、失败迁移整体回滚、CRLF / LF 校验和一致、已应用迁移被篡改时拒绝启动、数据库版本高于代码时拒绝启动、非法文件名和跳号拒绝执行。
 
-测试基于 Node 内置 `node:test` 与 `node:assert/strict`，当前完整套件为 **73 项测试**（45 项核心 / 持久化测试 + 8 项账号数据合并测试 + 20 项账号 API 集成测试）。纯逻辑测试不需要浏览器；账号 API 测试在临时数据库上启动临时端口的测试服务，不接触真实的 `data/sanzencho.db`。
+测试基于 Node 内置 `node:test` 与 `node:assert/strict`，当前完整套件为 **80 项测试**（45 项核心 / 持久化测试 + 8 项账号数据合并测试 + 20 项账号 API 集成测试 + 7 项数据库迁移测试）。纯逻辑测试不需要浏览器；账号 API 测试在临时数据库上启动临时端口的测试服务，迁移测试使用临时文件或内存数据库，均不接触真实的 `data/sanzencho.db`。
 
 ---
 
 ## 目录结构
 
 ```text
-personal-schedule-workbench/
-├── package.json          # 项目元信息、依赖与 start / test 脚本（"type": "module"）
+sanzencho-workbench/
+├── package.json          # 项目元信息、依赖与 start / test / db:migrate 脚本（"type": "module"）
 ├── package-lock.json     # 锁定依赖版本
 ├── .npmrc                # 使用 better-sqlite3 预编译二进制，跳过安装脚本
 ├── .env.example          # 服务端配置示例（端口、SMTP、生产环境、代理等）
 ├── .gitignore            # 忽略 node_modules、data、.env 与日志
 ├── server.mjs            # Express 服务入口：静态资源 + 账号 / 同步 API
+├── scripts/
+│   └── migrate.mjs       # 显式执行数据库迁移后退出，供部署和维护使用
 ├── server/
 │   ├── app.mjs           # 应用装配、安全头、Origin 校验、静态资源
 │   ├── auth.mjs          # 注册、邮箱验证、登录、会话、找回密码
 │   ├── account.mjs       # 账号中心、自定义头像、设备、云数据同步与导出
 │   ├── config.mjs        # 配置、Cookie / 令牌有效期与限流策略
-│   ├── db.mjs            # SQLite 初始化与表结构
+│   ├── db.mjs            # SQLite 打开、PRAGMA 与自动迁移入口
+│   ├── migrations.mjs    # 版本化迁移运行器：顺序、事务与校验和
+│   ├── migrations/
+│   │   └── 0001_initial.sql  # 当前数据库结构的基线迁移（版本 1）
 │   ├── http.mjs          # 统一错误响应、限流器、Cookie 选项
 │   ├── mailer.mjs        # SMTP / 开发发件箱邮件
 │   ├── security.mjs      # scrypt 密码、令牌哈希、设备识别
@@ -142,7 +148,8 @@ personal-schedule-workbench/
 │   ├── core.test.mjs     # 核心逻辑单元测试
 │   ├── store.test.mjs    # 持久化层单元测试
 │   ├── account-core.test.mjs # 账号数据合并单元测试
-│   └── account.api.test.mjs  # 账号 API 集成测试
+│   ├── account.api.test.mjs  # 账号 API 集成测试
+│   └── migrations.test.mjs   # 数据库迁移与回滚测试
 ├── resource/
 │   ├── BG/
 │   │   ├── Bright/       # 亮色模式背景原图（11 张）
@@ -217,8 +224,17 @@ personal-schedule-workbench/
 - **自动同步**：登录状态下，每次本地数据或主题设置变更都会标记 `dirty`，约 2 秒后携带当前 `version` 上传；请求带上 `baseVersion`，服务端版本不一致时返回 409 `SYNC_CONFLICT`，前端会重新读取云端快照并弹出冲突选择框，绝不静默覆盖。
 - **合并规则**：合并只在本机点击确认后执行。首次登录（无共同基线）时会保留双方独有记录，同一条记录（同一 ID，随记与专注为同一日期）以本机为准；发生同步冲突时会使用 `sanzencho.account.base.v1` 中的上一次同步快照做三方合并：只有一边修改/删除的记录采用该边的结果，两边都修改了同一条且内容不同时以云端为准，避免陈旧本机覆盖较新的云端数据；若缺少共同基线，则隐藏「合并」选项，只提供「使用云端数据 / 使用本机数据」两种整份选择。
 - **退出与再登录**：退出登录会移除同步元数据，但保留本机数据与账号归属；再次登录时若本机与云端都有数据，会重新让你选择。注销账号会立即删除云端账号、会话、令牌、云快照以及开发发件箱中该邮箱的记录，本机数据继续作为游客数据保留。
-- **后端持久化**：SQLite 默认位于 `data/sanzencho.db`，包含 `users`、`sessions`、`one_time_tokens`、`user_avatars`、`user_data` 与仅开发/测试使用的 `email_outbox`。自定义头像原图经前端裁切压缩后以 BLOB 形式存入 `user_avatars`，只通过登录后的 `GET /api/account/avatar` 提供给本人；账号删除通过外键级联并显式清理关联表。生产环境部署时可替换为同结构的关系型数据库，但当前实现与测试均基于 SQLite。
+- **后端持久化**：SQLite 默认位于 `data/sanzencho.db`，包含 `users`、`sessions`、`one_time_tokens`、`user_avatars`、`user_data` 与仅开发/测试使用的 `email_outbox`。数据库结构由 `server/migrations/` 中的版本化迁移管理，`schema_migrations` 表记录已应用版本与校验和。自定义头像原图经前端裁切压缩后以 BLOB 形式存入 `user_avatars`，只通过登录后的 `GET /api/account/avatar` 提供给本人；账号删除通过外键级联并显式清理关联表。生产环境部署时可替换为同结构的关系型数据库，但当前实现与测试均基于 SQLite。
 - **账号导出**：`GET /api/account/export` 返回 `{ app: "sanzencho", version: 1, exportedAt, account, data, sync }`，在账号中心「数据与同步」点击导出即可下载 JSON；它不同于「设置与备份」中只包含本机状态的 `sanzencho.v1` 备份。
+
+### 数据库版本与迁移
+
+- **启动自动迁移**：`openDatabase` 在设置外键、WAL 和超时后调用 `runMigrations`。新数据库从版本 0 依次执行全部迁移；已有数据库只执行尚未登记的版本。迁移失败时当前迁移整体回滚、连接关闭、服务停止启动，避免新代码使用旧结构。
+- **基线**：`0001_initial.sql` 对应采用迁移机制时的当前结构，保留幂等 `IF NOT EXISTS` 语句。已有的 `data/sanzencho.db` 没有 `schema_migrations` 时，首次启动会执行该基线并登记为版本 1，原有账号、头像和云数据保留。基线一旦应用于真实数据库，不再修改。
+- **显式迁移**：在项目目录执行 `npm run db:migrate`，复用同一配置读取和 `openDatabase`，完成迁移后打印当前结构版本并退出。迁移会自动执行，因此部署时既可先运行该命令再启动服务，也可在备份后直接启动新版本。`db:migrate` 不支持 `:memory:` 数据库。
+- **新增结构变更**：新增 `server/migrations/0002_xxx.sql` 等文件，版本必须从 1 开始连续编号。运行器先校验所有已应用文件的名称和 SHA-256 校验和，再逐个执行待应用迁移；每个迁移的 SQL 与 `schema_migrations` 记录处于同一事务。文件内不要写 `BEGIN` / `COMMIT` 或切换外键 PRAGMA，事务由运行器统一管理。
+- **只向前迁移**：不提供自动向下迁移脚本。执行中失败由事务回滚；若已成功升级但新应用版本有问题，应先停止服务，再恢复部署前的数据库备份和旧版本代码。迁移不是备份，生产升级前仍应使用 SQLite 在线备份并验证可恢复。
+- **校验和保护**：已应用迁移的文件名或内容被修改时，启动和 `db:migrate` 都会失败；数据库版本高于当前程序支持的版本时也会拒绝打开。校验和按 LF 换行计算，Windows 与 Linux 检出的 CRLF / LF 差异不会造成误报。
 
 ### 备份与恢复
 
