@@ -65,13 +65,20 @@ import {
   backgroundThumbSrc,
 } from './backgrounds.js';
 import { initAccount } from './account.js';
+import { renderHomeView } from './home.js';
 
 /* ------------------------------------------------------------------ */
 /* 常量与模块级状态                                                     */
 /* ------------------------------------------------------------------ */
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const VIEW_TITLES = Object.freeze({ today: '今日', calendar: '日历', tasks: '待办', notes: '随记' });
+const VIEW_TITLES = Object.freeze({
+  home: '主页',
+  today: '今日',
+  calendar: '日历',
+  tasks: '待办',
+  notes: '随记',
+});
 const WEEKDAYS_MON_FIRST = Object.freeze(['一', '二', '三', '四', '五', '六', '日']);
 const FILTER_LABELS = Object.freeze({ all: '全部', today: '今天', open: '未完成', done: '已完成' });
 const FILTER_ORDER = Object.freeze(['all', 'today', 'open', 'done']);
@@ -145,7 +152,7 @@ let knownToday = todayStr(new Date());
 const initialYearMonth = getYearMonth(knownToday);
 
 const ui = {
-  view: 'today',
+  view: 'home',
   todayDate: knownToday,
   calendar: {
     year: initialYearMonth.year,
@@ -928,9 +935,11 @@ function applyAccountState(nextState) {
 }
 
 function syncNav() {
-  const title = VIEW_TITLES[ui.view] || VIEW_TITLES.today;
+  const title = VIEW_TITLES[ui.view] || VIEW_TITLES.home;
   const topbarView = $('#topbar-view');
   if (topbarView) topbarView.textContent = title;
+  const app = $('#app');
+  if (app) app.classList.toggle('is-home', ui.view === 'home');
   $all('.nav-item').forEach((btn) => {
     const active = btn.dataset.view === ui.view;
     btn.classList.toggle('is-active', active);
@@ -949,7 +958,8 @@ function renderCurrentView() {
   const root = $('#view-root');
   if (!root) return;
   let viewNode;
-  if (ui.view === 'calendar') viewNode = renderCalendarView();
+  if (ui.view === 'home') viewNode = renderHomeView();
+  else if (ui.view === 'calendar') viewNode = renderCalendarView();
   else if (ui.view === 'tasks') viewNode = renderTasksView();
   else if (ui.view === 'notes') viewNode = renderNotesView();
   else viewNode = renderTodayView();
@@ -3905,7 +3915,7 @@ function afterStateReplaced() {
   ui.calendar = { year: ym.year, month: ym.month, selectedDate: knownToday };
   ui.taskFilter = 'all';
   ui.notesHistoryQuery = '';
-  if (!VIEW_TITLES[ui.view]) ui.view = 'today';
+  if (!VIEW_TITLES[ui.view]) ui.view = 'home';
 
   applyTheme();
   focusResetFromSettings();
