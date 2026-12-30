@@ -196,6 +196,8 @@
     </symbol>
   </svg>
 
+  <div class="bg-transition-layer" id="bg-transition-layer" aria-hidden="true"></div>
+
   <div class="app is-home" id="app">
     <!-- 左侧导航（窄屏时变为底部导航） -->
     <aside class="sidebar" id="app-sidebar" aria-label="侧边导航">
@@ -268,15 +270,24 @@
               <svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg>
             </span>
           </button>
-          <button type="button" class="icon-btn bg-picker-toggle" id="bg-picker-toggle" aria-label="切换氛围背景" title="切换氛围背景">
+          <button type="button" class="icon-btn bg-picker-toggle" id="bg-picker-toggle" data-bg-picker-toggle aria-label="切换氛围背景" title="切换氛围背景">
             <svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg>
           </button>
-          <button type="button" class="icon-btn theme-toggle" id="theme-toggle" aria-label="切换到深色主题" title="切换到深色主题">
+          <button type="button" class="icon-btn theme-toggle" id="theme-toggle" data-theme-toggle aria-label="切换到深色主题" title="切换到深色主题">
             <svg class="icon icon-sun" aria-hidden="true"><use href="#i-sun"></use></svg>
             <svg class="icon icon-moon" aria-hidden="true"><use href="#i-moon"></use></svg>
           </button>
         </div>
       </header>
+      <div class="home-tools" role="group" aria-label="主页外观设置">
+        <button type="button" class="icon-btn theme-toggle home-tool" id="home-theme-toggle" data-theme-toggle aria-label="切换到深色主题" title="切换到深色主题">
+          <svg class="icon icon-sun" aria-hidden="true"><use href="#i-sun"></use></svg>
+          <svg class="icon icon-moon" aria-hidden="true"><use href="#i-moon"></use></svg>
+        </button>
+        <button type="button" class="icon-btn bg-picker-toggle home-tool" id="home-bg-picker-toggle" data-bg-picker-toggle aria-label="更换主页背景" title="更换背景">
+          <svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg>
+        </button>
+      </div>
       <div class="views" id="view-root"></div>
     </div>
 

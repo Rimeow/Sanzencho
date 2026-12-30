@@ -144,8 +144,11 @@ let state = store.load();
 
 const BG_STORAGE_KEY = 'sanzencho.background.v1';
 const BG_ROTATE_MS = 60_000;
+const BACKGROUND_FADE_MS = 320;
 let backgroundPrefs = loadBackgroundPrefs();
 let backgroundRotationTimer = null;
+let backgroundTransitionTimer = null;
+let appliedBackgroundKey = '';
 let account = null;
 
 let knownToday = todayStr(new Date());
@@ -1059,6 +1062,46 @@ function rgbaColor(rgb, alpha) {
   return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
 }
 
+function prefersReducedMotion() {
+  return Boolean(
+    typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+/** 在下层背景切换前，把当前视口背景完整捕获到固定图层，用于短暂淡出。 */
+function captureBackgroundForTransition() {
+  const layer = $('#bg-transition-layer');
+  if (!layer) return null;
+  if (backgroundTransitionTimer) {
+    window.clearTimeout(backgroundTransitionTimer);
+    backgroundTransitionTimer = null;
+  }
+  const computed = window.getComputedStyle(document.body);
+  layer.style.transition = 'none';
+  layer.style.backgroundImage = computed.backgroundImage;
+  layer.style.backgroundColor = computed.backgroundColor;
+  layer.style.backgroundSize = computed.backgroundSize;
+  layer.style.backgroundPosition = computed.backgroundPosition;
+  layer.style.backgroundRepeat = computed.backgroundRepeat;
+  layer.style.opacity = '1';
+  layer.style.visibility = 'visible';
+  return layer;
+}
+
+function fadeBackgroundLayer(layer) {
+  if (!layer) return;
+  // 先提交 opacity: 1，再开启过渡，避免旧背景直接跳到透明。
+  void layer.offsetWidth;
+  layer.style.transition = `opacity ${BACKGROUND_FADE_MS}ms ease`;
+  layer.style.opacity = '0';
+  backgroundTransitionTimer = window.setTimeout(() => {
+    layer.style.visibility = 'hidden';
+    layer.style.transition = 'none';
+    backgroundTransitionTimer = null;
+  }, BACKGROUND_FADE_MS + 30);
+}
+
 /**
  * 整页共用同一张背景图，仅用同一主色派生的底色深浅与透明度区分侧栏、右栏和顶栏。
  * 页面底色与各面板色都由当前背景的 tone 计算，轮换或手动选图时同步更新。
@@ -1071,6 +1114,13 @@ function applyBackground(theme = currentBackgroundMode()) {
   const isDark = mode === 'dark';
   const tone = parseHexColor(item.tone) || (isDark ? [23, 36, 45] : [222, 234, 220]);
   const toneHex = parseHexColor(item.tone) ? item.tone : isDark ? '#17242d' : '#deeadc';
+  const backgroundKey = `${mode}:${item.id}`;
+  const shouldFade = Boolean(
+    appliedBackgroundKey &&
+      appliedBackgroundKey !== backgroundKey &&
+      !prefersReducedMotion()
+  );
+  const transitionLayer = shouldFade ? captureBackgroundForTransition() : null;
 
   let sideTone;
   let workbenchTone;
@@ -1107,6 +1157,8 @@ function applyBackground(theme = currentBackgroundMode()) {
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', toneHex);
   if ($('#bg-dialog')?.open) refreshBackgroundPicker();
+  if (transitionLayer) fadeBackgroundLayer(transitionLayer);
+  appliedBackgroundKey = backgroundKey;
 }
 
 function refreshBackgroundPicker() {
@@ -1209,15 +1261,16 @@ function toggleBackgroundAuto() {
 
 function applyTheme() {
   const theme = THEMES.includes(state.settings.theme) ? state.settings.theme : 'light';
-  document.documentElement.dataset.theme = theme;
+  // 先捕获旧主题下的完整背景并应用新背景变量，再切换 data-theme；
+  // 这样交叉淡出的旧图层仍使用旧主题的纸张纹理。
   applyBackground(theme);
-  const toggle = $('#theme-toggle');
-  if (toggle) {
-    const label = theme === 'dark' ? '切换到浅色主题' : '切换到深色主题';
+  document.documentElement.dataset.theme = theme;
+  const label = theme === 'dark' ? '切换到浅色主题' : '切换到深色主题';
+  $all('[data-theme-toggle]').forEach((toggle) => {
     toggle.setAttribute('aria-label', label);
     toggle.setAttribute('title', label);
     toggle.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
-  }
+  });
   syncSettingsUI();
 }
 
@@ -4017,8 +4070,12 @@ function bindStaticEvents() {
     btn.addEventListener('click', () => navigate(btn.dataset.view));
   });
 
-  $('#theme-toggle')?.addEventListener('click', toggleTheme);
-  $('#bg-picker-toggle')?.addEventListener('click', openBackgroundDialog);
+  $all('[data-theme-toggle]').forEach((button) => {
+    button.addEventListener('click', toggleTheme);
+  });
+  $all('[data-bg-picker-toggle]').forEach((button) => {
+    button.addEventListener('click', openBackgroundDialog);
+  });
   $('#bg-auto-toggle')?.addEventListener('click', toggleBackgroundAuto);
   $('#open-settings')?.addEventListener('click', openSettings);
   $('#quick-export')?.addEventListener('click', exportBackup);
