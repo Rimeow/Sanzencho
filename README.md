@@ -80,17 +80,19 @@ http://127.0.0.1:5173/
 - `NODE_ENV=production`：启用 Secure Cookie，关闭开发令牌与开发发件箱；必须在反向代理/负载均衡层启用 HTTPS。
 - `DEV_MAILBOX=true`（仅开发/联调，默认 false）：显式开启回环限定的开发发件箱读取接口；生产环境始终关闭。
 - `APP_BASE_URL=https://你的域名`：用于生成验证/重置邮件中的链接；反向代理后的来源校验使用 `APP_ORIGIN`（可逗号分隔多个来源）。
-- `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM`：配置真实邮件发送。
+- `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM`：配置真实邮件发送。`NODE_ENV=production` 时缺少 `SMTP_HOST` 会直接拒绝启动，不会回退到开发发件箱，也不会静默创建“收不到验证邮件”的可用服务。
 - `DATA_DIR` / `DATABASE_PATH`：SQLite 数据目录与文件位置（默认 `data/sanzencho.db`）。
 - `TRUST_PROXY=1`：部署在 Nginx / Caddy 后时设置，左右限流与真实 IP 识别需要。
 - 账号数据目录默认已被 `.gitignore` 忽略；请定期备份 `data/sanzencho.db`（停写或使用 SQLite 在线备份方式），并将 `.env` 排除在版本控制之外。
+
+邮件发送失败时不会谎报成功：不涉及账号枚举的认证接口会返回可重试的 `503 EMAIL_DELIVERY_FAILED` 和 `Retry-After`；注册失败响应会明确提示“账号已保存但验证邮件暂未发送”，前端直接切到验证视图保留“重新发送验证邮件”入口。重发验证或找回密码时，新邮件实际发送成功后才使旧链接失效；发送失败不会作废此前已送达、仍在有效期内的链接。为保持接口不泄露账号是否存在，重发验证与忘记密码对不存在或已验证的邮箱仍返回 `202` 且不会调用 SMTP。
 
 ---
 
 ## 运行测试
 
 ```bash
-cd E:\personal-schedule-workbench
+cd E:\sanzencho-workbench
 npm test
 ```
 
@@ -101,10 +103,10 @@ npm test
 - `tests/core.test.mjs`：本地日期工具（跨月、跨年、闰年、周一起始 42 格月历）、时间校验与时长、日程排序 / 重叠检测 / 今日过滤、下一项日程与状态、待办筛选 / 排序 / 逾期、完成率与周统计、备份校验与字段清理、备份导出结构等。
 - `tests/store.test.mjs`：首次使用写入示例数据、已有数据不被覆盖、读写持久化、损坏 JSON 或非法结构回退、事件更新 / 删除持久化、专注时长累计、导入后重载、清空后保持为空并保留偏好、恢复示例数据、写入失败处理等。
 - `tests/account-core.test.mjs`：账号数据统计与判空、无基线二方合并、带基线的三方合并（一方修改、双方冲突、删除）、无效状态拒绝与脏条目清洗。
-- `tests/account.api.test.mjs`：通过真实监听端口的 Express 应用做 20 个后端集成测试，覆盖邮箱验证与 scrypt 存储、未验证邮箱重复注册防接管、登录 Cookie 属性、密码重置令牌一次性、多设备会话撤销、自定义头像上传与鉴权读取、资料 / 改密 / 注销级联与发件箱清理、数据版本冲突与跨用户隔离、导出、输入校验、Origin 校验、认证响应不返回令牌、开发发件箱显式开关与回环限制、限流与静态资源白名单（含目录穿越绕过回归）、数据库文件改名迁移等。
+- `tests/account.api.test.mjs`：通过真实监听端口的 Express 应用做 26 个后端集成测试，覆盖邮箱验证与 scrypt 存储、未验证邮箱重复注册防接管、登录 Cookie 属性、密码重置令牌一次性、多设备会话撤销、自定义头像上传与鉴权读取、资料 / 改密 / 注销级联与发件箱清理、数据版本冲突与跨用户隔离、导出、输入校验、Origin 校验、认证响应不返回令牌、开发发件箱显式开关与回环限制、限流与静态资源白名单（含目录穿越绕过回归）、数据库文件改名迁移；以及生产环境缺少 SMTP 时拒绝启动、SMTP 临时错误有界重试、注册 / 重发验证 / 忘记密码的 503 失败响应、失败时不泄露令牌且保留账号与旧令牌、永久认证错误不重试等邮件可靠性场景。
 - `tests/migrations.test.mjs`：由真实 SQLite 文件或内存连接验证全新数据库迁移到版本 1、已有数据库无损采用基线、重复启动幂等、多个迁移按编号执行、失败迁移整体回滚、CRLF / LF 校验和一致、已应用迁移被篡改时拒绝启动、数据库版本高于代码时拒绝启动、非法文件名和跳号拒绝执行。
 
-测试基于 Node 内置 `node:test` 与 `node:assert/strict`，当前完整套件为 **80 项测试**（45 项核心 / 持久化测试 + 8 项账号数据合并测试 + 20 项账号 API 集成测试 + 7 项数据库迁移测试）。纯逻辑测试不需要浏览器；账号 API 测试在临时数据库上启动临时端口的测试服务，迁移测试使用临时文件或内存数据库，均不接触真实的 `data/sanzencho.db`。
+测试基于 Node 内置 `node:test` 与 `node:assert/strict`，当前完整套件为 **86 项测试**（45 项核心 / 持久化测试 + 8 项账号数据合并测试 + 26 项账号 API 集成测试 + 7 项数据库迁移测试）。纯逻辑测试不需要浏览器；账号 API 测试在临时数据库上启动临时端口的测试服务，邮件失败场景使用注入的假 SMTP 通道，不会向真实收件人发信；迁移测试使用临时文件或内存数据库，均不接触真实的 `data/sanzencho.db`。
 
 ---
 
@@ -253,7 +255,7 @@ sanzencho-workbench/
 - 前端为原生 HTML + CSS + JavaScript ES Modules，无构建步骤；后端为 Node.js 22 + Express 5 + better-sqlite3（SQLite 3.54）+ cookie-parser + helmet + express-rate-limit + zod + nodemailer，依赖与版本见 `package.json` / `package-lock.json`。`.npmrc` 跳过依赖安装脚本，直接使用 better-sqlite3 随包提供的预编译二进制；无需安装 Visual Studio 或 C++ 构建工具。
 - `server.mjs` 加载 `.env`（若存在）、校验端口并启动 `server/app.mjs` 中的 Express 应用：只监听 `127.0.0.1`（`HOST` 可覆盖），默认端口 `5173`；提供账号 API、静态资源与安全响应头；未知 `/api` 返回 JSON 404，静态资源不暴露 `data/`、`server/`、`tests/`、`node_modules/`、`package.json`、`package-lock.json`、`start.bat` 与隐藏文件；所有响应带 `Cache-Control: no-store`；端口被占用或权限不足时给出中文提示并提供优雅退出。
 - 认证安全：密码使用 Node `crypto.scrypt`（N=16384、r=8、p=1、16 字节随机盐，constant-time 比较），不保存明文；会话、邮箱验证与密码重置令牌都为 32 字节随机值，数据库只保存 SHA-256 哈希，验证/重置令牌一次性并设置有效期；任何认证接口（注册、重发验证、忘记密码、登录等）的 HTTP 响应都不返回原始令牌；会话 Cookie 为 HttpOnly、SameSite=Lax、Path=/，Max-Age 30 天，生产环境 Secure；修改类请求若带 Origin 必须与当前站点或 `APP_ORIGIN` 匹配；注册、登录、忘记密码、重发验证、重置密码以及修改密码/删除账号有独立限流。未验证邮箱重复注册不会覆盖已有账号的密码或昵称，只会重发验证邮件，避免账号接管。静态资源使用严格公开路径白名单（仅 `/`、`/index.html`、`/legal.html`、`/styles.css`、`/README.md`、`/src/**`、`/resource/**`、根级 `/preview-*.png`），拒绝 `..`、反斜杠、隐藏文件与所有服务端/数据/依赖文件。
-- 邮件发送：配置 `SMTP_HOST` 时由 nodemailer 发送验证与重置邮件；未配置时，非生产环境把邮件写入 `email_outbox` 并在控制台输出链接，任何 HTTP 响应都不包含令牌；`NODE_ENV=production` 且未配置 SMTP 时不会输出令牌、不写入发件箱。可选开发发件箱需要显式设置 `DEV_MAILBOX=true`，且仅在非生产、未配置 SMTP、请求来自本机回环地址时可用；生产环境强制关闭。
+- 邮件发送：配置 `SMTP_HOST` 时由 nodemailer 发送验证与重置邮件；未配置时，非生产环境把邮件写入 `email_outbox` 并在控制台输出链接，任何 HTTP 响应都不包含令牌；`NODE_ENV=production` 且未配置 SMTP 时在打开数据库和监听端口之前直接拒绝启动。SMTP 发送对连接超时、网络错误、4xx 等可重试错误在当前请求内最多尝试 3 次（间隔 250ms、750ms），`EAUTH`、5xx 等永久错误不重试；每次失败记录错误类型、尝试次数、错误码与截断原因，不记录收件人、令牌、链接或正文。最终失败抛出 `MailDeliveryError`（`EMAIL_DELIVERY_FAILED`），注册、重发验证与找回密码接口不会把它当作成功。当前仍是无持久队列的同步重试：若进程在请求中崩溃可能丢失一封待发邮件，生产上线前应接入真实 SMTP 并用真实邮箱实测。可选开发发件箱需要显式设置 `DEV_MAILBOX=true`，且仅在非生产、未配置 SMTP、请求来自本机回环地址时可用；生产环境强制关闭。
 - 账号前端：`src/account.js` 负责认证弹窗、账号中心、服务端会话恢复与同步状态机；`src/app.js` 提供 `getLocalState` / `replaceLocalState` / `flushLocalChanges` / `toast` 钩子并在 `persist()` 通知账号模块。每次异步同步与资料请求都会记录会话代号，退出/换账号后旧响应会被丢弃；拉取云端前后会先提交随记防抖写并检查本机编辑计数，若同步期间本机有修改就转为上传/冲突处理而不是覆盖；云端快照替换本机前会通过 `validateBackup` 重新校验、写入本地并重新渲染；所有账号界面元素通过 DOM API / `textContent` 构建。
 - `index.html` 内联了一份 SVG 图标雪碧图（`<symbol>` + `<use>`），无任何外部图片、字体或脚本请求。
 - 布局：桌面端为带 14px 外边距的悬浮三栏（左侧导航 232px、中间主区域弹性、右侧工作台 312px），侧栏与右栏为 24px 圆角半透明面板，顶栏为 18px 圆角磨砂卡片；窄屏时左侧导航变为带外边距的悬浮圆角底部导航，右侧工作台依次堆叠到主内容下方；在 390px 宽度下无横向滚动。

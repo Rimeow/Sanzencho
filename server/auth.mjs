@@ -114,6 +114,11 @@ function extractEmailForSilentFlow(body, schema) {
   return { ok: true, email: parsed.data.email.trim().toLowerCase() };
 }
 
+function sendMailDeliveryError(res, message) {
+  res.setHeader('Retry-After', '30');
+  return sendError(res, 503, 'EMAIL_DELIVERY_FAILED', message);
+}
+
 /* ------------------------------------------------------------------ */
 /* 认证路由                                                             */
 /* ------------------------------------------------------------------ */
@@ -129,6 +134,9 @@ export function createAuthRouter(ctx) {
   );
   const invalidateTokens = db.prepare(
     'UPDATE one_time_tokens SET used_at = ? WHERE user_id = ? AND type = ? AND used_at IS NULL'
+  );
+  const invalidateOtherTokens = db.prepare(
+    'UPDATE one_time_tokens SET used_at = ? WHERE user_id = ? AND type = ? AND used_at IS NULL AND id <> ?'
   );
   const insertSession = db.prepare(
     'INSERT INTO sessions (id, user_id, token_hash, device, ip, user_agent, created_at, last_seen_at, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)'
@@ -148,6 +156,7 @@ export function createAuthRouter(ctx) {
       const { now, expiresAt } = timestampWithTtl(VERIFY_TTL_MS);
       const verifyToken = generateToken();
       const verifyTokenHash = hashToken(verifyToken);
+      const verifyTokenId = crypto.randomUUID();
 
       let outcome;
       try {
@@ -159,18 +168,18 @@ export function createAuthRouter(ctx) {
           if (existing) {
             // 已有未验证账号：绝不更新 password_hash / display_name / avatar。
             // 否则任何人只要用受害者的未验证邮箱“重复注册”，就能覆盖原注册者的密码与资料，
-            // 等原注册者点击新验证邮件后账号即被接管。这里只复用账号、作废旧验证令牌，
-            // 并给账号记录的邮箱重新发送验证邮件；新注册请求里的密码 / 昵称一律忽略。
+            // 等原注册者点击新验证邮件后账号即被接管。这里只复用账号并给账号记录的邮箱
+            // 重新发送验证邮件；新注册请求里的密码 / 昵称一律忽略。旧验证令牌在邮件
+            // 真正发送成功后才作废，发送失败时仍可凭此前收到的链接完成验证。
             userId = existing.id;
-            invalidateTokens.run(now, userId, 'email_verify');
           } else {
             userId = crypto.randomUUID();
             db.prepare(
               'INSERT INTO users (id, email, password_hash, display_name, avatar, role, email_verified_at, disabled_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)'
             ).run(userId, email, passwordHash, displayName, 'initial', 'user', now, now);
           }
-          insertToken.run(crypto.randomUUID(), userId, 'email_verify', verifyTokenHash, now, expiresAt);
-          return { kind: existing ? 'reused' : 'created' };
+          insertToken.run(verifyTokenId, userId, 'email_verify', verifyTokenHash, now, expiresAt);
+          return { kind: existing ? 'reused' : 'created', userId };
         })();
       } catch (err) {
         // 并发注册同一邮箱时由 UNIQUE 约束兜底
@@ -182,12 +191,25 @@ export function createAuthRouter(ctx) {
 
       if (outcome.kind === 'taken') return sendError(res, 409, 'EMAIL_TAKEN', '该邮箱已被注册');
 
-      await mailer.sendVerificationEmail({
-        to: email,
-        token: verifyToken,
-        expiresAt,
-        baseUrl: resolveBaseUrl(ctx, req),
-      });
+      try {
+        await mailer.sendVerificationEmail({
+          to: email,
+          token: verifyToken,
+          expiresAt,
+          baseUrl: resolveBaseUrl(ctx, req),
+        });
+      } catch (err) {
+        if (err && err.code === 'EMAIL_DELIVERY_FAILED') {
+          return sendMailDeliveryError(
+            res,
+            '账号已保存，但验证邮件暂时无法发送。请稍后点击“重新发送验证邮件”，或检查此前已收到的验证邮件。'
+          );
+        }
+        throw err;
+      }
+
+      // 新邮件已成功交给发送通道，此时才作废该账号的其他旧验证令牌。
+      invalidateOtherTokens.run(now, outcome.userId, 'email_verify', verifyTokenId);
 
       // 新注册与“未验证邮箱重复注册”返回完全相同的响应；任何情况下都不返回原始令牌
       return res.status(201).json({ ok: true, requiresVerification: true, email });
@@ -246,12 +268,24 @@ export function createAuthRouter(ctx) {
 
       const { now, expiresAt } = timestampWithTtl(VERIFY_TTL_MS);
       const token = generateToken();
+      const tokenId = crypto.randomUUID();
       db.transaction(() => {
-        invalidateTokens.run(now, user.id, 'email_verify');
-        insertToken.run(crypto.randomUUID(), user.id, 'email_verify', hashToken(token), now, expiresAt);
+        insertToken.run(tokenId, user.id, 'email_verify', hashToken(token), now, expiresAt);
       })();
 
-      await mailer.sendVerificationEmail({ to: email, token, expiresAt, baseUrl: resolveBaseUrl(ctx, req) });
+      try {
+        await mailer.sendVerificationEmail({ to: email, token, expiresAt, baseUrl: resolveBaseUrl(ctx, req) });
+      } catch (err) {
+        if (err && err.code === 'EMAIL_DELIVERY_FAILED') {
+          return sendMailDeliveryError(
+            res,
+            '验证邮件暂时无法发送，请稍后重试。此前已发送的验证邮件在有效期内仍然有效。'
+          );
+        }
+        throw err;
+      }
+
+      invalidateOtherTokens.run(now, user.id, 'email_verify', tokenId);
 
       // 永远不返回原始令牌（只通过邮件 / 本地控制台 / 显式开启的开发发件箱获取）
       return res.status(202).json({ ok: true });
@@ -343,13 +377,25 @@ export function createAuthRouter(ctx) {
 
       const { now, expiresAt } = timestampWithTtl(RESET_TTL_MS);
       const token = generateToken();
+      const tokenId = crypto.randomUUID();
       db.transaction(() => {
-        // 新的重置请求会使旧的重置令牌全部失效
-        invalidateTokens.run(now, user.id, 'password_reset');
-        insertToken.run(crypto.randomUUID(), user.id, 'password_reset', hashToken(token), now, expiresAt);
+        insertToken.run(tokenId, user.id, 'password_reset', hashToken(token), now, expiresAt);
       })();
 
-      await mailer.sendPasswordResetEmail({ to: email, token, expiresAt, baseUrl: resolveBaseUrl(ctx, req) });
+      try {
+        await mailer.sendPasswordResetEmail({ to: email, token, expiresAt, baseUrl: resolveBaseUrl(ctx, req) });
+      } catch (err) {
+        if (err && err.code === 'EMAIL_DELIVERY_FAILED') {
+          return sendMailDeliveryError(
+            res,
+            '重置邮件暂时无法发送，请稍后重试。此前已发送的重置链接在有效期内仍然有效。'
+          );
+        }
+        throw err;
+      }
+
+      // 新重置邮件真正发送成功后才使旧重置链接失效。
+      invalidateOtherTokens.run(now, user.id, 'password_reset', tokenId);
 
       // 永远不返回原始令牌（只通过邮件 / 本地控制台 / 显式开启的开发发件箱获取）
       return res.status(202).json({ ok: true });

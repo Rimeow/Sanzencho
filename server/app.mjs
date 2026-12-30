@@ -9,7 +9,7 @@ import helmet from 'helmet';
 import path from 'node:path';
 import { normalizeBaseUrl, resolveConfig, ROOT_DIR } from './config.mjs';
 import { openDatabase } from './db.mjs';
-import { createMailer } from './mailer.mjs';
+import { assertMailConfig, createMailer } from './mailer.mjs';
 import { createAuthRouter, createSessionMiddleware } from './auth.mjs';
 import { createAccountRouter } from './account.mjs';
 import { sendError } from './http.mjs';
@@ -92,8 +92,19 @@ export function resolvePublicPath(originalUrl) {
 
 export function createApp(options = {}) {
   const config = resolveConfig(options);
+  // 在打开数据库和监听端口之前拒绝生产环境缺少 SMTP 的配置。
+  assertMailConfig(config);
   const db = openDatabase(config.dbPath);
-  const mailer = createMailer(config, db);
+  let mailer;
+  try {
+    mailer = createMailer(config, db, {
+      transport: options.mailTransport,
+      retryDelaysMs: options.mailRetryDelaysMs,
+    });
+  } catch (err) {
+    if (db.open) db.close();
+    throw err;
+  }
 
   const app = express();
   app.disable('x-powered-by');

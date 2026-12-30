@@ -182,6 +182,40 @@ async function registerAndVerify(client, email, password, displayName) {
   return reg;
 }
 
+/** 可注入 createApp 的假 SMTP 通道：记录每次尝试，并可控制失败次数与错误码。 */
+function createFakeMailTransport() {
+  const messages = [];
+  let failuresRemaining = 0;
+  let failureCode = 'ECONNECTION';
+  return {
+    messages,
+    failNext(count = Infinity, code = 'ECONNECTION') {
+      failuresRemaining = count;
+      failureCode = code;
+    },
+    recover() {
+      failuresRemaining = 0;
+    },
+    async sendMail(message) {
+      messages.push({ ...message });
+      if (failuresRemaining > 0) {
+        failuresRemaining -= 1;
+        const err = new Error(`模拟 SMTP 发送失败（${failureCode}）`);
+        err.code = failureCode;
+        throw err;
+      }
+      return { accepted: [message.to], rejected: [] };
+    },
+    close() {},
+  };
+}
+
+function tokenFromFakeMail(message, param) {
+  const match = new RegExp(`[?&]${param}=([A-Za-z0-9_-]+)`).exec(message && message.text ? message.text : '');
+  assert.ok(match, `模拟邮件中应包含 ${param} 链接`);
+  return match[1];
+}
+
 async function newLoggedInUser(baseUrl, email, password, displayName) {
   const client = createClient(baseUrl);
   await registerAndVerify(client, email, password, displayName);
@@ -1328,7 +1362,14 @@ test('基本安全：密码规则、错误 Origin 403 BAD_ORIGIN、JSON 错误�
 /* ------------------------------------------------------------------ */
 
 test('production 模式：任何响应都不含原始令牌；/api/dev/outbox 404（即使 devMailbox:true 也硬关闭）；不写 email_outbox；Cookie 带 Secure', async (t) => {
-  const h = await startApp({ nodeEnv: 'production', rateLimits: false, devMailbox: true });
+  const transport = createFakeMailTransport();
+  const h = await startApp({
+    nodeEnv: 'production',
+    rateLimits: false,
+    devMailbox: true,
+    smtp: { host: 'smtp.example.test' },
+    mailTransport: transport,
+  });
   t.after(() => h.close());
   const c = createClient(h.baseUrl);
 
@@ -1386,6 +1427,201 @@ test('production 模式：任何响应都不含原始令牌；/api/dev/outbox 40
   assert.match(sc, /;\s*Secure/i);
   assert.match(sc, /Path=\//i);
   assert.equal((await c.get('/api/auth/me')).body.authenticated, true);
+  assert.equal(transport.messages.length, 3, '注册、忘记密码、重发验证应各成功发送一封邮件');
+});
+
+test('production 缺少 SMTP 配置时在打开数据库前拒绝启动', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sanzencho-no-smtp-'));
+  const dbPath = path.join(dir, 'should-not-be-created.db');
+  try {
+    assert.throws(
+      () => createApp({ nodeEnv: 'production', dbPath, rateLimits: false, smtp: { host: '' } }),
+      /SMTP_HOST/
+    );
+    assert.equal(fs.existsSync(dbPath), false, '缺少生产邮件配置时不应先创建数据库');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test('SMTP 临时失败会在单次请求内有界重试，重试成功后注册正常完成', async (t) => {
+  const transport = createFakeMailTransport();
+  const h = await startApp({
+    smtp: { host: 'smtp.example.test' },
+    mailTransport: transport,
+    mailRetryDelaysMs: [0, 0],
+  });
+  t.after(() => h.close());
+  assert.equal(h.app.locals.config.mail.smtpEnabled, true);
+  assert.equal(h.app.locals.config.outboxEnabled, false);
+
+  transport.failNext(1, 'ECONNECTION');
+  const c = createClient(h.baseUrl);
+  const reg = await c.post('/api/auth/register', {
+    email: 'retry@example.com',
+    password: 'Passw0rd!',
+    displayName: 'Retry',
+  });
+  assert.equal(reg.status, 201);
+  assert.deepEqual(reg.body, { ok: true, requiresVerification: true, email: 'retry@example.com' });
+  assert.equal(transport.messages.length, 2, '失败一次后应重试一次并成功');
+  const token = tokenFromFakeMail(transport.messages[0], 'verify_token');
+  assert.equal(tokenFromFakeMail(transport.messages[1], 'verify_token'), token, '重试应复用同一封邮件和令牌');
+
+  const verify = await c.post('/api/auth/verify-email', { token });
+  assert.equal(verify.status, 200);
+  assert.equal(h.db.prepare('SELECT email_verified_at FROM users WHERE email = ?').get('retry@example.com').email_verified_at !== null, true);
+});
+
+test('注册邮件持续失败：返回 503 EMAIL_DELIVERY_FAILED、不泄露令牌、保留账号；恢复后可重发并验证', async (t) => {
+  const transport = createFakeMailTransport();
+  const h = await startApp({
+    smtp: { host: 'smtp.example.test' },
+    mailTransport: transport,
+    mailRetryDelaysMs: [0, 0],
+  });
+  t.after(() => h.close());
+  const c = createClient(h.baseUrl);
+  const email = 'register-fail@example.com';
+  const password = 'RegisterFail1!';
+  transport.failNext(Infinity, 'ECONNECTION');
+
+  const reg = await c.post('/api/auth/register', { email, password, displayName: 'Register Fail' });
+  assert.equal(reg.status, 503);
+  assert.equal(reg.body.error.code, 'EMAIL_DELIVERY_FAILED');
+  assert.match(reg.body.error.message, /重新发送验证邮件/);
+  assert.equal(reg.headers.get('retry-after'), '30');
+  assert.equal(transport.messages.length, 3, '临时失败应尝试三次后放弃');
+  const failedToken = tokenFromFakeMail(transport.messages[0], 'verify_token');
+  for (const message of transport.messages) {
+    assert.equal(tokenFromFakeMail(message, 'verify_token'), failedToken);
+  }
+  assert.equal(JSON.stringify(reg.body).includes(failedToken), false, '503 响应不得泄露原始令牌');
+  assert.equal(reg.body.verify_token, undefined);
+  assert.equal(reg.body.token, undefined);
+
+  const user = h.db.prepare('SELECT id, email_verified_at FROM users WHERE email = ?').get(email);
+  assert.ok(user, '邮件失败后账号应保留，供重新发送验证');
+  assert.equal(user.email_verified_at, null);
+  assert.equal(h.db.prepare("SELECT COUNT(*) AS c FROM one_time_tokens WHERE user_id = ? AND type = 'email_verify' AND used_at IS NULL").get(user.id).c, 1);
+  const loginBeforeVerify = await c.post('/api/auth/login', { email, password });
+  assert.equal(loginBeforeVerify.status, 403);
+  assert.equal(loginBeforeVerify.body.error.code, 'EMAIL_NOT_VERIFIED');
+
+  transport.recover();
+  const resend = await c.post('/api/auth/verify-email/resend', { email });
+  assert.equal(resend.status, 202);
+  assert.deepEqual(resend.body, { ok: true });
+  assert.equal(transport.messages.length, 4);
+  const newToken = tokenFromFakeMail(transport.messages.at(-1), 'verify_token');
+  assert.notEqual(newToken, failedToken);
+
+  const oldVerify = await c.post('/api/auth/verify-email', { token: failedToken });
+  assert.equal(oldVerify.status, 400, '重发成功后才作废此前未送达的旧令牌');
+  assert.equal(oldVerify.body.error.code, 'INVALID_TOKEN');
+  const verify = await c.post('/api/auth/verify-email', { token: newToken });
+  assert.equal(verify.status, 200);
+});
+
+test('重发验证邮件失败返回 503 并保留旧链接；不存在或已验证邮箱仍保持 202 且不尝试发送', async (t) => {
+  const transport = createFakeMailTransport();
+  const h = await startApp({
+    smtp: { host: 'smtp.example.test' },
+    mailTransport: transport,
+    mailRetryDelaysMs: [0, 0],
+  });
+  t.after(() => h.close());
+  const c = createClient(h.baseUrl);
+  const email = 'resend-fail@example.com';
+  const reg = await c.post('/api/auth/register', { email, password: 'Passw0rd!', displayName: 'Resend Fail' });
+  assert.equal(reg.status, 201);
+  const firstToken = tokenFromFakeMail(transport.messages[0], 'verify_token');
+  assert.equal(transport.messages.length, 1);
+
+  transport.failNext(Infinity, 'ETIMEDOUT');
+  const failed = await c.post('/api/auth/verify-email/resend', { email });
+  assert.equal(failed.status, 503);
+  assert.equal(failed.body.error.code, 'EMAIL_DELIVERY_FAILED');
+  assert.match(failed.body.error.message, /此前已发送的验证邮件.*仍然有效/);
+  assert.equal(transport.messages.length, 4, '重发失败应尝试三次');
+  const failedNewToken = tokenFromFakeMail(transport.messages.at(-1), 'verify_token');
+  assert.notEqual(failedNewToken, firstToken);
+
+  const unknown = await c.post('/api/auth/verify-email/resend', { email: 'nobody@example.com' });
+  assert.equal(unknown.status, 202);
+  assert.equal(transport.messages.length, 4, '不存在的邮箱不应调用 SMTP');
+
+  // 发送失败不能作废此前已经送达、仍在有效期内的旧链接。
+  const oldVerify = await c.post('/api/auth/verify-email', { token: firstToken });
+  assert.equal(oldVerify.status, 200);
+
+  const verifiedResend = await c.post('/api/auth/verify-email/resend', { email });
+  assert.equal(verifiedResend.status, 202);
+  assert.equal(transport.messages.length, 4, '已验证邮箱的重发请求应保持静默且不发信');
+});
+
+test('忘记密码邮件失败返回 503 并保留旧的重置链接，成功后用户仍可用旧链接重置密码', async (t) => {
+  const transport = createFakeMailTransport();
+  const h = await startApp({
+    smtp: { host: 'smtp.example.test' },
+    mailTransport: transport,
+    mailRetryDelaysMs: [0, 0],
+  });
+  t.after(() => h.close());
+  const c = createClient(h.baseUrl);
+  const email = 'forgot-fail@example.com';
+  const oldPassword = 'OldPassw0rd!';
+  const newPassword = 'NewPassw0rd!';
+  const reg = await c.post('/api/auth/register', { email, password: oldPassword, displayName: 'Forgot Fail' });
+  assert.equal(reg.status, 201);
+  const verify = await c.post('/api/auth/verify-email', {
+    token: tokenFromFakeMail(transport.messages.at(-1), 'verify_token'),
+  });
+  assert.equal(verify.status, 200);
+
+  const forgot1 = await c.post('/api/auth/password/forgot', { email });
+  assert.equal(forgot1.status, 202);
+  assert.equal(transport.messages.length, 2);
+  const oldResetToken = tokenFromFakeMail(transport.messages.at(-1), 'reset_token');
+
+  transport.failNext(Infinity, 'ECONNECTION');
+  const forgot2 = await c.post('/api/auth/password/forgot', { email });
+  assert.equal(forgot2.status, 503);
+  assert.equal(forgot2.body.error.code, 'EMAIL_DELIVERY_FAILED');
+  assert.match(forgot2.body.error.message, /此前已发送的重置链接.*仍然有效/);
+  assert.equal(transport.messages.length, 5, '重置邮件失败应尝试三次');
+
+  const unknown = await c.post('/api/auth/password/forgot', { email: 'nobody@example.com' });
+  assert.equal(unknown.status, 202);
+  assert.equal(transport.messages.length, 5, '不存在的邮箱不应调用 SMTP');
+
+  // 新邮件失败后，之前已送达的重置链接必须仍然有效。
+  const reset = await c.post('/api/auth/password/reset', { token: oldResetToken, newPassword });
+  assert.equal(reset.status, 200);
+  const oldLogin = await c.post('/api/auth/login', { email, password: oldPassword });
+  assert.equal(oldLogin.status, 401);
+  const newLogin = await c.post('/api/auth/login', { email, password: newPassword });
+  assert.equal(newLogin.status, 200);
+});
+
+test('SMTP 明确的认证失败不重试，但仍返回 503 而非静默成功', async (t) => {
+  const transport = createFakeMailTransport();
+  const h = await startApp({
+    smtp: { host: 'smtp.example.test' },
+    mailTransport: transport,
+    mailRetryDelaysMs: [0, 0],
+  });
+  t.after(() => h.close());
+  const c = createClient(h.baseUrl);
+  transport.failNext(Infinity, 'EAUTH');
+  const reg = await c.post('/api/auth/register', {
+    email: 'auth-fail@example.com',
+    password: 'Passw0rd!',
+    displayName: 'Auth Fail',
+  });
+  assert.equal(reg.status, 503);
+  assert.equal(reg.body.error.code, 'EMAIL_DELIVERY_FAILED');
+  assert.equal(transport.messages.length, 1, 'EAUTH 是永久错误，不应重复尝试');
 });
 
 test('默认非 production（未显式开启 DEV_MAILBOX）：认证响应不含任何 dev*Token，/api/dev/outbox 404；本地仍写 email_outbox 供开发者查看', async (t) => {

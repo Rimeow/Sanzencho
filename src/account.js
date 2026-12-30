@@ -623,12 +623,23 @@ async function onSubmitRegister(event) {
       message: '账号已创建，验证邮件已发送。完成验证后即可登录。',
     });
   } catch (error) {
-    showAuthMessage(
-      'error',
-      error.code === 'EMAIL_TAKEN'
-        ? '该邮箱已注册，请直接登录；如果忘记密码可以点击「忘记密码？」。'
-        : error.message || '注册失败，请稍后重试。'
-    );
+    if (error.code === 'EMAIL_DELIVERY_FAILED') {
+      // 账号已保存但验证邮件未送达：直接切到验证视图，保留重新发送入口。
+      authPendingEmail = email.toLowerCase();
+      $('#register-form')?.reset();
+      openAuth('verify', {
+        email: authPendingEmail,
+        kind: 'error',
+        message: error.message || '账号已保存，但验证邮件暂时无法发送。请稍后重新发送验证邮件。',
+      });
+    } else {
+      showAuthMessage(
+        'error',
+        error.code === 'EMAIL_TAKEN'
+          ? '该邮箱已注册，请直接登录；如果忘记密码可以点击「忘记密码？」。'
+          : error.message || '注册失败，请稍后重试。'
+      );
+    }
   } finally {
     setAuthBusy(button, false);
   }
