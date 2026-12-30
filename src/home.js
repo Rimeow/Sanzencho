@@ -163,7 +163,6 @@ export function renderHomeView(options = {}) {
   input.spellcheck = false;
   input.setAttribute('enterkeyhint', 'search');
   input.setAttribute('aria-label', '搜索网页');
-  input.setAttribute('aria-describedby', 'home-search-hint');
   input.value = draftQuery;
 
   const engineWrap = element('div', 'home-engine-wrap');
@@ -176,7 +175,11 @@ export function renderHomeView(options = {}) {
     engineSelect.appendChild(option);
   }
   engineSelect.value = loadSearchEngineId();
-  engineWrap.append(engineSelect, icon('#i-chevron-down', 'icon home-engine-caret'));
+  engineWrap.append(
+    icon('#i-globe', 'icon home-engine-icon'),
+    engineSelect,
+    icon('#i-chevron-down', 'icon home-engine-caret')
+  );
 
   const submit = element('button', 'home-search-button');
   submit.type = 'submit';
@@ -185,10 +188,7 @@ export function renderHomeView(options = {}) {
   submit.appendChild(element('span', '', '搜索'));
   shell.append(input, engineWrap, submit);
 
-  const hint = element('p', 'home-search-hint');
-  hint.id = 'home-search-hint';
-  hint.append(element('span', '', 'Enter 搜索'), element('span', 'home-hint-dot', '·'), element('span', '', '在新标签页打开'));
-  form.append(shell, hint);
+  form.appendChild(shell);
 
   input.addEventListener('input', () => {
     draftQuery = input.value;

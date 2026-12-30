@@ -7284,41 +7284,69 @@ dialog.modal--sync-choice {
   display: flex;
   flex: none;
   align-items: center;
+  gap: 3px;
+  height: 44px;
+  padding: 0 7px 0 10px;
+  border: 1px solid var(--glass-border-soft);
+  border-radius: 13px;
+  background: var(--glass-chip);
+  color: var(--accent-ink);
+  box-shadow: var(--glass-inset);
+  transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.home-engine-wrap:hover {
+  border-color: var(--glass-border-strong);
+  background: var(--glass-chip-strong);
+}
+
+.home-engine-wrap:focus-within {
+  border-color: var(--accent);
+  background: var(--glass-paper);
+  box-shadow: 0 0 0 3px var(--focus-soft), var(--glass-inset);
+}
+
+.home-engine-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+  opacity: 0.86;
+  pointer-events: none;
 }
 
 .home-engine {
-  height: 44px;
-  padding: 0 30px 0 13px;
+  height: 100%;
+  padding: 0 21px 0 4px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 10px;
   background: transparent;
-  color: var(--ink-soft);
+  color: inherit;
   font-size: 13px;
   font-weight: 600;
+  letter-spacing: 0.02em;
   cursor: pointer;
   -webkit-appearance: none;
   -moz-appearance: none;
   appearance: none;
-  transition: background 0.18s ease, color 0.18s ease;
 }
 
-.home-engine:hover {
-  background: var(--paper-soft);
+.home-engine option {
+  background: var(--paper);
   color: var(--ink);
 }
 
 .home-engine:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
+  outline: none;
 }
 
 .home-engine-caret {
   position: absolute;
   top: 50%;
-  right: 10px;
+  right: 9px;
   width: 14px;
   height: 14px;
-  color: var(--muted);
+  color: var(--accent);
+  opacity: 0.76;
   pointer-events: none;
   transform: translateY(-50%);
 }
@@ -7363,21 +7391,6 @@ dialog.modal--sync-choice {
 .home-search-button .icon {
   width: 17px;
   height: 17px;
-}
-
-.home-search-hint {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  margin: 14px 0 0;
-  color: var(--muted);
-  font-size: 11.5px;
-  letter-spacing: 0.05em;
-}
-
-.home-hint-dot {
-  color: var(--line-strong);
 }
 
 /* 后续常用网址可直接通过 renderHomeView({ shortcuts }) 渲染。 */
@@ -7500,14 +7513,27 @@ dialog.modal--sync-choice {
     font-size: 16px;
   }
 
+  .home-engine-wrap {
+    gap: 2px;
+    height: 42px;
+    padding: 0 5px 0 8px;
+    border-radius: 12px;
+  }
+
+  .home-engine-icon {
+    width: 13px;
+    height: 13px;
+  }
+
   .home-engine {
-    height: 40px;
-    padding: 0 24px 0 8px;
+    padding: 0 19px 0 3px;
     font-size: 12px;
   }
 
   .home-engine-caret {
     right: 7px;
+    width: 13px;
+    height: 13px;
   }
 
   .home-search-button {
@@ -7521,9 +7547,6 @@ dialog.modal--sync-choice {
     display: none;
   }
 
-  .home-search-hint {
-    font-size: 11px;
-  }
 }
 
 @media (max-width: 420px) {
@@ -7537,8 +7560,14 @@ dialog.modal--sync-choice {
     height: 19px;
   }
 
+  .home-engine-wrap {
+    gap: 1px;
+    padding-right: 4px;
+    padding-left: 6px;
+  }
+
   .home-engine {
-    max-width: 68px;
-    padding-right: 22px;
+    max-width: 60px;
+    padding-right: 18px;
   }
 }
