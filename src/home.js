@@ -134,7 +134,11 @@ export function renderHomeView(options = {}) {
   mark.setAttribute('aria-hidden', 'true');
   mark.appendChild(icon('#i-logo', 'home-mark-svg'));
   const copy = element('div', 'home-brand-copy');
-  const kicker = element('p', 'home-kicker', 'SANZENCHO');
+  const kicker = element('p', 'home-kicker');
+  kicker.setAttribute('aria-hidden', 'true');
+  for (const letter of 'SANZENCHO') {
+    kicker.appendChild(element('span', 'home-kicker-letter', letter));
+  }
   const title = element('h1', 'home-title serif', '参禅町');
   title.id = 'home-title';
   const tagline = element('p', 'home-tagline', '静心搜索，安放今天。');

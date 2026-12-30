@@ -7098,8 +7098,9 @@ dialog.modal--sync-choice {
 
 .home-brand {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
+  gap: clamp(18px, 2.2vw, 28px);
 }
 
 .home-mark {
@@ -7135,34 +7136,46 @@ dialog.modal--sync-choice {
 .home-brand-copy {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
+  min-width: 0;
 }
 
 .home-kicker {
-  margin: 28px 0 10px;
-  padding-left: 0.38em;
+  display: flex;
+  align-self: stretch;
+  justify-content: space-between;
+  margin: 0 0 9px;
+  padding: 0;
   color: var(--clay-strong);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.38em;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+.home-kicker-letter {
+  display: inline-block;
 }
 
 .home-title {
   margin: 0;
-  padding-left: 0.12em;
+  padding-left: 0;
   color: var(--ink);
   font-size: clamp(50px, 6.6vw, 78px);
   font-weight: 700;
-  line-height: 1.02;
-  letter-spacing: 0.12em;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  text-align: left;
 }
 
 .home-tagline {
-  margin: 15px 0 0;
-  padding-left: 0.14em;
+  margin: 10px 0 0;
+  padding-left: 0;
   color: var(--ink-soft);
-  font-size: 14px;
-  letter-spacing: 0.14em;
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  text-align: left;
+  white-space: nowrap;
 }
 
 .home-search {
@@ -7394,6 +7407,10 @@ dialog.modal--sync-choice {
     width: 88px;
     height: 88px;
     border-radius: 26px;
+  }
+
+  .home-brand {
+    gap: 18px;
   }
 
   .home-mark::after {
