@@ -12,24 +12,31 @@ export const SEARCH_ENGINES = Object.freeze([
   Object.freeze({
     id: 'bing',
     label: '必应',
+    domain: 'bing.com',
+    mark: 'B',
     endpoint: 'https://www.bing.com/search',
     queryParam: 'q',
   }),
   Object.freeze({
     id: 'baidu',
     label: '百度',
+    domain: 'baidu.com',
+    mark: '百',
     endpoint: 'https://www.baidu.com/s',
     queryParam: 'wd',
   }),
   Object.freeze({
     id: 'google',
     label: 'Google',
+    domain: 'google.com',
+    mark: 'G',
     endpoint: 'https://www.google.com/search',
     queryParam: 'q',
   }),
 ]);
 
 let draftQuery = '';
+let disposeEngineDropdown = null;
 
 function icon(iconId, className = 'icon') {
   const svg = document.createElementNS(SVG_NS, 'svg');
@@ -123,6 +130,10 @@ function renderShortcuts(shortcuts) {
  */
 export function renderHomeView(options = {}) {
   const { shortcuts = DEFAULT_HOME_SHORTCUTS } = options;
+  if (disposeEngineDropdown) {
+    disposeEngineDropdown();
+    disposeEngineDropdown = null;
+  }
   const view = element('section', 'view home-view');
   view.dataset.homeView = '';
   view.setAttribute('aria-labelledby', 'home-title');
@@ -166,20 +177,143 @@ export function renderHomeView(options = {}) {
   input.value = draftQuery;
 
   const engineWrap = element('div', 'home-engine-wrap');
-  const engineSelect = element('select', 'home-engine');
-  engineSelect.id = 'home-search-engine';
-  engineSelect.setAttribute('aria-label', '搜索引擎');
-  for (const engine of SEARCH_ENGINES) {
-    const option = element('option', '', engine.label);
-    option.value = engine.id;
-    engineSelect.appendChild(option);
-  }
-  engineSelect.value = loadSearchEngineId();
-  engineWrap.append(
-    icon('#i-globe', 'icon home-engine-icon'),
-    engineSelect,
-    icon('#i-chevron-down', 'icon home-engine-caret')
+  let selectedEngine = normalizeSearchEngineId(loadSearchEngineId());
+  let activeOptionId = selectedEngine;
+  const engineLabel = element(
+    'span',
+    'home-engine-label',
+    SEARCH_ENGINES.find((item) => item.id === selectedEngine).label
   );
+  const engineTrigger = element('button', 'home-engine-trigger');
+  engineTrigger.type = 'button';
+  engineTrigger.id = 'home-search-engine';
+  engineTrigger.setAttribute('aria-haspopup', 'listbox');
+  engineTrigger.setAttribute('aria-expanded', 'false');
+  engineTrigger.setAttribute('aria-controls', 'home-engine-menu');
+  engineTrigger.setAttribute('aria-label', `搜索引擎：${engineLabel.textContent}`);
+  engineTrigger.setAttribute('title', '选择搜索引擎');
+  engineTrigger.appendChild(engineLabel);
+
+  const engineMenu = element('ul', 'home-engine-menu');
+  engineMenu.id = 'home-engine-menu';
+  engineMenu.setAttribute('role', 'listbox');
+  engineMenu.setAttribute('aria-label', '选择搜索引擎');
+  engineMenu.hidden = true;
+  const engineOptions = new Map();
+  for (const engine of SEARCH_ENGINES) {
+    const option = element('li', 'home-engine-option');
+    option.id = `home-engine-option-${engine.id}`;
+    option.dataset.engine = engine.id;
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', engine.id === selectedEngine ? 'true' : 'false');
+    option.tabIndex = -1;
+    const mark = element('span', 'home-engine-option-mark', engine.mark);
+    mark.setAttribute('aria-hidden', 'true');
+    const copy = element('span', 'home-engine-option-copy');
+    copy.append(
+      element('span', 'home-engine-option-label', engine.label),
+      element('span', 'home-engine-option-domain', engine.domain)
+    );
+    option.append(mark, copy, icon('#i-check', 'icon home-engine-check'));
+    option.addEventListener('click', () => selectEngine(engine.id));
+    option.addEventListener('focus', () => {
+      activeOptionId = engine.id;
+    });
+    engineOptions.set(engine.id, option);
+    engineMenu.appendChild(option);
+  }
+  engineWrap.append(engineTrigger, icon('#i-chevron-down', 'icon home-engine-caret'), engineMenu);
+
+  const isMenuOpen = () => !engineMenu.hidden;
+
+  function syncSelectedEngine() {
+    const engine = SEARCH_ENGINES.find((item) => item.id === selectedEngine);
+    engineLabel.textContent = engine.label;
+    engineTrigger.setAttribute('aria-label', `搜索引擎：${engine.label}`);
+    for (const [id, option] of engineOptions) {
+      option.setAttribute('aria-selected', id === selectedEngine ? 'true' : 'false');
+    }
+  }
+
+  function focusOption(id) {
+    const option = engineOptions.get(id) || engineOptions.get(selectedEngine);
+    if (!option) return;
+    activeOptionId = option.dataset.engine;
+    option.focus({ preventScroll: true });
+  }
+
+  function openMenu() {
+    if (isMenuOpen()) return;
+    activeOptionId = selectedEngine;
+    engineMenu.hidden = false;
+    engineWrap.classList.add('is-open');
+    engineTrigger.setAttribute('aria-expanded', 'true');
+    window.requestAnimationFrame(() => focusOption(activeOptionId));
+  }
+
+  function closeMenu(returnFocus = false) {
+    if (!isMenuOpen()) return;
+    engineMenu.hidden = true;
+    engineWrap.classList.remove('is-open');
+    engineTrigger.setAttribute('aria-expanded', 'false');
+    if (returnFocus) engineTrigger.focus({ preventScroll: true });
+  }
+
+  function selectEngine(id) {
+    selectedEngine = saveSearchEngineId(id);
+    syncSelectedEngine();
+    closeMenu(true);
+  }
+
+  engineTrigger.addEventListener('click', () => {
+    if (isMenuOpen()) closeMenu(true);
+    else openMenu();
+  });
+  engineTrigger.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && isMenuOpen()) {
+      event.preventDefault();
+      closeMenu(true);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      openMenu();
+    }
+  });
+  engineMenu.addEventListener('keydown', (event) => {
+    const list = [...engineOptions.values()];
+    const currentIndex = list.indexOf(document.activeElement);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      const next = (Math.max(currentIndex, 0) + delta + list.length) % list.length;
+      focusOption(list[next].dataset.engine);
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      focusOption(event.key === 'Home' ? list[0].dataset.engine : list[list.length - 1].dataset.engine);
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      selectEngine(activeOptionId);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      closeMenu(true);
+    } else if (event.key === 'Tab') {
+      closeMenu(false);
+    }
+  });
+
+  const onDocumentPointerDown = (event) => {
+    if (!engineWrap.isConnected) {
+      disposeEngineDropdown?.();
+      return;
+    }
+    if (!engineWrap.contains(event.target)) closeMenu(false);
+  };
+  document.addEventListener('pointerdown', onDocumentPointerDown);
+  const cleanupEngineDropdown = () => {
+    document.removeEventListener('pointerdown', onDocumentPointerDown);
+    if (disposeEngineDropdown === cleanupEngineDropdown) disposeEngineDropdown = null;
+  };
+  disposeEngineDropdown = cleanupEngineDropdown;
+  syncSelectedEngine();
 
   const submit = element('button', 'home-search-button');
   submit.type = 'submit';
@@ -193,18 +327,15 @@ export function renderHomeView(options = {}) {
   input.addEventListener('input', () => {
     draftQuery = input.value;
   });
-  engineSelect.addEventListener('change', () => {
-    saveSearchEngineId(engineSelect.value);
-  });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    const url = buildSearchUrl(input.value, engineSelect.value);
+    const url = buildSearchUrl(input.value, selectedEngine);
     if (!url) {
       input.focus();
       return;
     }
     draftQuery = input.value;
-    saveSearchEngineId(engineSelect.value);
+    saveSearchEngineId(selectedEngine);
     const link = document.createElement('a');
     link.href = url;
     link.target = '_blank';
