@@ -12,7 +12,11 @@ import { openDatabase } from './db.mjs';
 import { assertMailConfig, createMailer } from './mailer.mjs';
 import { createAuthRouter, createSessionMiddleware } from './auth.mjs';
 import { createAccountRouter } from './account.mjs';
-import { sendError } from './http.mjs';
+import { sendApiError } from './http.mjs';
+import { API_ERROR_CODES } from '../src/api-errors.js';
+import { ServiceError } from './services/errors.mjs';
+import { createAuthService } from './services/auth-service.mjs';
+import { createAccountService } from './services/account-service.mjs';
 
 function originOf(req) {
   return `${req.protocol}://${req.get('host') || ''}`.toLowerCase();
@@ -113,6 +117,8 @@ export function createApp(options = {}) {
   app.locals.config = config;
   app.locals.db = db;
   app.locals.mailer = mailer;
+  const authService = createAuthService({ db, mailer });
+  const accountService = createAccountService({ db });
 
   // 供 server.mjs 在监听后写入实际端口对应的地址；测试可直接传入 baseUrl
   app.locals.setBaseUrl = (value) => {
@@ -164,7 +170,7 @@ export function createApp(options = {}) {
     }
     const normalized = String(origin).trim().toLowerCase();
     if (!normalized || normalized === 'null' || !allowed.has(normalized)) {
-      return sendError(res, 403, 'BAD_ORIGIN', '请求来源不被允许');
+      return sendApiError(res, API_ERROR_CODES.BAD_ORIGIN, '请求来源不被允许');
     }
     return next();
   });
@@ -184,7 +190,7 @@ export function createApp(options = {}) {
 
   api.get('/health', (req, res) => res.json({ ok: true }));
 
-  const ctx = { config, db, mailer };
+  const ctx = { config, db, mailer, authService, accountService };
   api.use(createSessionMiddleware(ctx));
   api.use('/auth', createAuthRouter(ctx));
   api.use('/account', createAccountRouter(ctx));
@@ -193,9 +199,9 @@ export function createApp(options = {}) {
   // 默认开发环境仍会写 email_outbox 并在控制台输出链接，但不再通过 HTTP 暴露任何原始令牌。
   // 支持可选 ?to= 与 ?kind= 过滤（email_outbox 中的 to_email 以小写存储）；返回结构仍为 { ok, emails }。
   api.get('/dev/outbox', (req, res) => {
-    if (!config.devMailbox) return sendError(res, 404, 'NOT_FOUND', '接口不存在');
+    if (!config.devMailbox) return sendApiError(res, API_ERROR_CODES.NOT_FOUND, '接口不存在');
     if (!isLoopbackAddress(req.socket && req.socket.remoteAddress)) {
-      return sendError(res, 404, 'NOT_FOUND', '接口不存在');
+      return sendApiError(res, API_ERROR_CODES.NOT_FOUND, '接口不存在');
     }
     const to = typeof req.query.to === 'string' ? req.query.to.trim().toLowerCase().slice(0, 254) : '';
     const kind = typeof req.query.kind === 'string' ? req.query.kind.trim().slice(0, 64) : '';
@@ -226,7 +232,7 @@ export function createApp(options = {}) {
   });
 
   // 未匹配的 /api 路径返回 JSON 404，不落入静态资源或 SPA
-  api.use((req, res) => sendError(res, 404, 'NOT_FOUND', '接口不存在'));
+  api.use((req, res) => sendApiError(res, API_ERROR_CODES.NOT_FOUND, '接口不存在'));
 
   app.use('/api', api);
 
@@ -278,24 +284,30 @@ export function createApp(options = {}) {
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {
     if (res.headersSent) return next(err);
+    if (err instanceof ServiceError) {
+      const headers = err.retryAfter
+        ? { 'Retry-After': String(err.retryAfter) }
+        : undefined;
+      return sendApiError(res, err.code, err.message, { extra: err.extra, headers });
+    }
     const status = Number(err && (err.status || err.statusCode)) || 500;
     const type = err && err.type;
 
     if (type === 'entity.too.large' || status === 413) {
-      return sendError(res, 413, 'PAYLOAD_TOO_LARGE', '请求内容过大（上限 3 MB）');
+      return sendApiError(res, API_ERROR_CODES.PAYLOAD_TOO_LARGE, '请求内容过大（上限 3 MB）');
     }
     if (type === 'entity.parse.failed' || (err instanceof SyntaxError && status === 400)) {
-      return sendError(res, 400, 'INVALID_JSON', '请求体不是有效的 JSON');
+      return sendApiError(res, API_ERROR_CODES.INVALID_JSON, '请求体不是有效的 JSON');
     }
     if (type === 'charset.unsupported' || type === 'encoding.unsupported' || status === 415) {
-      return sendError(res, 415, 'UNSUPPORTED_MEDIA_TYPE', '不支持的请求编码');
+      return sendApiError(res, API_ERROR_CODES.UNSUPPORTED_MEDIA_TYPE, '不支持的请求编码');
     }
     if (status >= 400 && status < 500) {
-      return sendError(res, status, 'BAD_REQUEST', '请求无法处理');
+      return sendApiError(res, API_ERROR_CODES.BAD_REQUEST, '请求无法处理', { status });
     }
     // 只记录错误消息，不打印请求体（避免密码/令牌进入日志）
     console.error('[参禅町 Sanzencho] 请求处理失败：', err && err.message ? err.message : err);
-    return sendError(res, 500, 'INTERNAL_ERROR', '服务器内部错误');
+    return sendApiError(res, API_ERROR_CODES.INTERNAL_ERROR, '服务器内部错误');
   });
 
   return app;

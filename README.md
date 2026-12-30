@@ -105,8 +105,9 @@ npm test
 - `tests/account-core.test.mjs`：账号数据统计与判空、无基线二方合并、带基线的三方合并（一方修改、双方冲突、删除）、无效状态拒绝与脏条目清洗。
 - `tests/account.api.test.mjs`：通过真实监听端口的 Express 应用做 26 个后端集成测试，覆盖邮箱验证与 scrypt 存储、未验证邮箱重复注册防接管、登录 Cookie 属性、密码重置令牌一次性、多设备会话撤销、自定义头像上传与鉴权读取、资料 / 改密 / 注销级联与发件箱清理、数据版本冲突与跨用户隔离、导出、输入校验、Origin 校验、认证响应不返回令牌、开发发件箱显式开关与回环限制、限流与静态资源白名单（含目录穿越绕过回归）、数据库文件改名迁移；以及生产环境缺少 SMTP 时拒绝启动、SMTP 临时错误有界重试、注册 / 重发验证 / 忘记密码的 503 失败响应、失败时不泄露令牌且保留账号与旧令牌、永久认证错误不重试等邮件可靠性场景。
 - `tests/migrations.test.mjs`：由真实 SQLite 文件或内存连接验证全新数据库迁移到版本 1、已有数据库无损采用基线、重复启动幂等、多个迁移按编号执行、失败迁移整体回滚、CRLF / LF 校验和一致、已应用迁移被篡改时拒绝启动、数据库版本高于代码时拒绝启动、非法文件名和跳号拒绝执行。
+- `tests/api-client.test.mjs`：验证共享错误码目录完整且状态映射唯一、统一错误响应采用目录状态码、浏览器 API 客户端集中封装 18 个认证 / 账号接口的路径、方法、请求体、超时与 keepalive，401 仅在请求仍属于当前会话时触发认证失效回调，以及网络失败、超时和非 JSON 错误归一化。
 
-测试基于 Node 内置 `node:test` 与 `node:assert/strict`，当前完整套件为 **86 项测试**（45 项核心 / 持久化测试 + 8 项账号数据合并测试 + 26 项账号 API 集成测试 + 7 项数据库迁移测试）。纯逻辑测试不需要浏览器；账号 API 测试在临时数据库上启动临时端口的测试服务，邮件失败场景使用注入的假 SMTP 通道，不会向真实收件人发信；迁移测试使用临时文件或内存数据库，均不接触真实的 `data/sanzencho.db`。
+测试基于 Node 内置 `node:test` 与 `node:assert/strict`，当前完整套件为 **90 项测试**（45 项核心 / 持久化测试 + 8 项账号数据合并测试 + 26 项账号 API 集成测试 + 7 项数据库迁移测试 + 4 项 API 契约与客户端测试）。纯逻辑测试不需要浏览器；账号 API 测试在临时数据库上启动临时端口的测试服务，邮件失败场景使用注入的假 SMTP 通道，不会向真实收件人发信；迁移测试使用临时文件或内存数据库，均不接触真实的 `data/sanzencho.db`。
 
 ---
 
@@ -124,17 +125,22 @@ sanzencho-workbench/
 │   └── migrate.mjs       # 显式执行数据库迁移后退出，供部署和维护使用
 ├── server/
 │   ├── app.mjs           # 应用装配、安全头、Origin 校验、静态资源
-│   ├── auth.mjs          # 注册、邮箱验证、登录、会话、找回密码
-│   ├── account.mjs       # 账号中心、自定义头像、设备、云数据同步与导出
+│   ├── auth.mjs          # 认证路由：输入校验、Cookie、HTTP 响应；会话中间件
+│   ├── account.mjs       # 账号中心路由：鉴权、输入校验与响应
+│   ├── avatar.mjs        # 头像 data URL 解码、大小与文件头校验
 │   ├── config.mjs        # 配置、Cookie / 令牌有效期与限流策略
 │   ├── db.mjs            # SQLite 打开、PRAGMA 与自动迁移入口
 │   ├── migrations.mjs    # 版本化迁移运行器：顺序、事务与校验和
 │   ├── migrations/
 │   │   └── 0001_initial.sql  # 当前数据库结构的基线迁移（版本 1）
-│   ├── http.mjs          # 统一错误响应、限流器、Cookie 选项
+│   ├── http.mjs          # sendApiError 统一错误响应、限流器、Cookie 选项
 │   ├── mailer.mjs        # SMTP / 开发发件箱邮件
 │   ├── security.mjs      # scrypt 密码、令牌哈希、设备识别
-│   └── validation.mjs    # zod 请求校验
+│   ├── validation.mjs    # zod 请求校验
+│   └── services/
+│       ├── errors.mjs           # 服务层领域错误 ServiceError
+│       ├── auth-service.mjs     # 注册、验证、重发、登录、重置的业务与事务
+│       └── account-service.mjs  # 资料、头像、密码、会话、同步、导出与注销
 ├── index.html            # 单页应用外壳、内联 SVG 图标雪碧图、各原生 dialog 与账号弹窗
 ├── legal.html            # 用户协议与隐私政策基础文本
 ├── styles.css            # 设计令牌、布局、组件、账号界面、响应式与深色主题
@@ -144,14 +150,19 @@ sanzencho-workbench/
 │   ├── store.js          # localStorage 持久化层，支持注入 storage
 │   ├── backgrounds.js    # 17 张背景清单、路径映射与每张背景的适配底色
 │   ├── account-core.js   # 账号数据统计、判空与合并纯函数
-│   ├── account.js        # 登录注册、账号中心、头像裁切上传、会话恢复与云同步前端模块
+│   ├── api-errors.js     # 前后端共享的 API 错误码与 HTTP 状态映射
+│   ├── api-client.js     # 浏览器 API 客户端：路径、方法、超时、错误与 401 处理
+│   ├── account-storage.js # 账号同步元数据、归属与基线的本地存储
+│   ├── account-view.js   # 账号 DOM 基础工具、头像绘制与时间格式化
+│   ├── account.js        # 登录注册界面流程、账号中心、头像裁切、会话恢复与同步状态机
 │   └── app.js            # 界面渲染、事件绑定、专注计时器、导入导出流程
 ├── tests/
 │   ├── core.test.mjs     # 核心逻辑单元测试
 │   ├── store.test.mjs    # 持久化层单元测试
 │   ├── account-core.test.mjs # 账号数据合并单元测试
 │   ├── account.api.test.mjs  # 账号 API 集成测试
-│   └── migrations.test.mjs   # 数据库迁移与回滚测试
+│   ├── migrations.test.mjs   # 数据库迁移与回滚测试
+│   └── api-client.test.mjs   # 错误码目录与浏览器 API 客户端测试
 ├── resource/
 │   ├── BG/
 │   │   ├── Bright/       # 亮色模式背景原图（11 张）
@@ -256,7 +267,9 @@ sanzencho-workbench/
 - `server.mjs` 加载 `.env`（若存在）、校验端口并启动 `server/app.mjs` 中的 Express 应用：只监听 `127.0.0.1`（`HOST` 可覆盖），默认端口 `5173`；提供账号 API、静态资源与安全响应头；未知 `/api` 返回 JSON 404，静态资源不暴露 `data/`、`server/`、`tests/`、`node_modules/`、`package.json`、`package-lock.json`、`start.bat` 与隐藏文件；所有响应带 `Cache-Control: no-store`；端口被占用或权限不足时给出中文提示并提供优雅退出。
 - 认证安全：密码使用 Node `crypto.scrypt`（N=16384、r=8、p=1、16 字节随机盐，constant-time 比较），不保存明文；会话、邮箱验证与密码重置令牌都为 32 字节随机值，数据库只保存 SHA-256 哈希，验证/重置令牌一次性并设置有效期；任何认证接口（注册、重发验证、忘记密码、登录等）的 HTTP 响应都不返回原始令牌；会话 Cookie 为 HttpOnly、SameSite=Lax、Path=/，Max-Age 30 天，生产环境 Secure；修改类请求若带 Origin 必须与当前站点或 `APP_ORIGIN` 匹配；注册、登录、忘记密码、重发验证、重置密码以及修改密码/删除账号有独立限流。未验证邮箱重复注册不会覆盖已有账号的密码或昵称，只会重发验证邮件，避免账号接管。静态资源使用严格公开路径白名单（仅 `/`、`/index.html`、`/legal.html`、`/styles.css`、`/README.md`、`/src/**`、`/resource/**`、根级 `/preview-*.png`），拒绝 `..`、反斜杠、隐藏文件与所有服务端/数据/依赖文件。
 - 邮件发送：配置 `SMTP_HOST` 时由 nodemailer 发送验证与重置邮件；未配置时，非生产环境把邮件写入 `email_outbox` 并在控制台输出链接，任何 HTTP 响应都不包含令牌；`NODE_ENV=production` 且未配置 SMTP 时在打开数据库和监听端口之前直接拒绝启动。SMTP 发送对连接超时、网络错误、4xx 等可重试错误在当前请求内最多尝试 3 次（间隔 250ms、750ms），`EAUTH`、5xx 等永久错误不重试；每次失败记录错误类型、尝试次数、错误码与截断原因，不记录收件人、令牌、链接或正文。最终失败抛出 `MailDeliveryError`（`EMAIL_DELIVERY_FAILED`），注册、重发验证与找回密码接口不会把它当作成功。当前仍是无持久队列的同步重试：若进程在请求中崩溃可能丢失一封待发邮件，生产上线前应接入真实 SMTP 并用真实邮箱实测。可选开发发件箱需要显式设置 `DEV_MAILBOX=true`，且仅在非生产、未配置 SMTP、请求来自本机回环地址时可用；生产环境强制关闭。
-- 账号前端：`src/account.js` 负责认证弹窗、账号中心、服务端会话恢复与同步状态机；`src/app.js` 提供 `getLocalState` / `replaceLocalState` / `flushLocalChanges` / `toast` 钩子并在 `persist()` 通知账号模块。每次异步同步与资料请求都会记录会话代号，退出/换账号后旧响应会被丢弃；拉取云端前后会先提交随记防抖写并检查本机编辑计数，若同步期间本机有修改就转为上传/冲突处理而不是覆盖；云端快照替换本机前会通过 `validateBackup` 重新校验、写入本地并重新渲染；所有账号界面元素通过 DOM API / `textContent` 构建。
+- API 契约与客户端：`src/api-errors.js` 是错误码与 HTTP 状态映射的唯一来源；服务端统一使用 `sendApiError`，服务层抛出的 `ServiceError` 在应用级错误处理中映射为同一响应结构。浏览器通过 `src/api-client.js` 调用接口，并使用同一份 `API_ERROR_CODES` 判断错误；页面不再直接拼接接口路径或自行解析 HTTP 错误。该方案覆盖错误与请求边界，目前尚未生成 OpenAPI 或 TypeScript 类型。
+- 服务层与路由：`server/auth.mjs`、`server/account.mjs` 只处理鉴权、校验、Cookie 和响应；注册与令牌时序、资料与密码事务、云同步冲突等规则集中在 `server/services/`。服务层不依赖 Express，可被后台任务、命令行或后续邮件队列复用。SQL 目前仍由服务层直接持有，尚未单独建立 Repository 或 ORM。
+- 账号前端：`src/account.js` 保留认证界面流程、账号中心和同步状态机；接口访问、同步元数据存储、DOM 基础工具已分别拆到 `api-client.js`、`account-storage.js`、`account-view.js`。`src/app.js` 提供 `getLocalState` / `replaceLocalState` / `flushLocalChanges` / `toast` 钩子并在 `persist()` 通知账号模块。每次异步同步与资料请求都会记录会话代号，退出/换账号后旧响应会被丢弃；拉取云端前后会先提交随记防抖写并检查本机编辑计数，若同步期间本机有修改就转为上传/冲突处理而不是覆盖；云端快照替换本机前会通过 `validateBackup` 重新校验、写入本地并重新渲染；所有账号界面元素通过 DOM API / `textContent` 构建。
 - `index.html` 内联了一份 SVG 图标雪碧图（`<symbol>` + `<use>`），无任何外部图片、字体或脚本请求。
 - 布局：桌面端为带 14px 外边距的悬浮三栏（左侧导航 232px、中间主区域弹性、右侧工作台 312px），侧栏与右栏为 24px 圆角半透明面板，顶栏为 18px 圆角磨砂卡片；窄屏时左侧导航变为带外边距的悬浮圆角底部导航，右侧工作台依次堆叠到主内容下方；在 390px 宽度下无横向滚动。
 - 可访问性：语义化标签与 `aria-label`、`aria-pressed`、`aria-current`、`role="progressbar"`、`role="status"` 等属性；原生 `<dialog>` 的焦点约束；可见的 `:focus-visible` 样式；`prefers-reduced-motion` 下降低动画效果。
@@ -275,6 +288,7 @@ sanzencho-workbench/
 - 同一时间段允许存在时间重叠的日程，界面会在编辑时提示冲突，但不会强制阻止保存。
 - 专注计时器在刷新或关闭页面后会重置（已完成的专注记录已经写入本地，不会丢失）；倒计时只在页面处于打开状态时运行，后台标签页的定时器可能被浏览器节流，但恢复时按绝对结束时间校准。
 - 待办与日程的删除、完成等即时操作没有「撤销」；批量恢复与清空有确认，但不能回滚，请依赖导出的 JSON 备份。
+- `src/app.js` 主界面装配与 `src/account.js` 的状态机仍较大，本轮只拆出依赖明确的 API、存储、视图工具与服务层；进一步拆分视图需要先引入明确的状态容器或控制器，当前未做全量前端重写。
 - 导入文件大小上限为 2 MB，单份备份最多保留 5000 条日程、5000 项待办、2000 篇随记与 4000 天专注记录；超出上限的文件会被拒绝。
 - 随记保存内容是去掉回车归一化后的原文（包括换行），但导入备份时会对随记文本做首尾空白清理。
 - 没有内置日历订阅、提醒推送或通知权限请求；页面打开时「下一项日程」每分钟自动更新。

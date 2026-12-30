@@ -10,11 +10,26 @@ import {
   hasMeaningfulData,
   mergeAccountStates,
 } from './account-core.js';
+import { API_ERROR_CODES } from './api-errors.js';
+import { createApiClient } from './api-client.js';
+import {
+  clearBase,
+  loadBase,
+  loadLocalOwner,
+  loadMeta,
+  saveBase,
+  saveMeta,
+  setLocalOwner,
+} from './account-storage.js';
+import {
+  createElement,
+  createIcon,
+  formatDateTime,
+  initialFor,
+  paintAvatar,
+  setText,
+} from './account-view.js';
 
-const META_KEY = 'sanzencho.account.v1';
-const OWNER_KEY = 'sanzencho.account.owner.v1';
-const BASE_KEY = 'sanzencho.account.base.v1';
-const REQUEST_TIMEOUT_MS = 15_000;
 const SYNC_DEBOUNCE_MS = 1_800;
 const SYNC_RETRY_MS = 15_000;
 const AUTH_TITLES = Object.freeze({
@@ -24,14 +39,6 @@ const AUTH_TITLES = Object.freeze({
   verify: '验证邮箱',
   reset: '重置密码',
 });
-const AVATAR_ICONS = Object.freeze({
-  leaf: '#i-leaf',
-  sun: '#i-sun',
-  moon: '#i-moon',
-  shield: '#i-shield',
-});
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
 let hooks = null;
 let currentUser = null;
 let meta = null;
@@ -53,158 +60,20 @@ let pendingSyncChoice = null;
 let syncChoiceBusy = false;
 let sessionsRequestId = 0;
 
+const api = createApiClient({
+  timeoutMs: 15_000,
+  getContext: () => ({
+    generation: accountGeneration,
+    userId: currentUser ? currentUser.id : null,
+  }),
+  isContextCurrent: (context) =>
+    context.generation === accountGeneration &&
+    (!currentUser || currentUser.id === context.userId),
+  onUnauthenticated: handleAuthExpired,
+});
+
 const $ = (selector) => document.querySelector(selector);
 const $all = (selector) => [...document.querySelectorAll(selector)];
-
-function setText(el, text) {
-  if (el) el.textContent = text;
-}
-
-function createIcon(iconId) {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('class', 'icon');
-  svg.setAttribute('aria-hidden', 'true');
-  const use = document.createElementNS(SVG_NS, 'use');
-  use.setAttribute('href', iconId);
-  svg.appendChild(use);
-  return svg;
-}
-
-function createElement(tag, className, text) {
-  const el = document.createElement(tag);
-  if (className) el.className = className;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
-
-function initialFor(displayName) {
-  const chars = [...String(displayName || '').trim()];
-  return (chars[0] || '日').toUpperCase();
-}
-
-function paintAvatar(el, user) {
-  if (!el) return;
-  const avatarKey = user
-    ? `${user.id}|${user.avatar}|${user.avatarUpdatedAt || ''}|${user.avatar === 'custom' ? '' : user.displayName}`
-    : 'guest';
-  if (el.dataset.avatarKey === avatarKey) return;
-  el.dataset.avatarKey = avatarKey;
-  el.replaceChildren();
-  if (user && user.avatar === 'custom' && user.avatarUpdatedAt) {
-    const img = document.createElement('img');
-    img.src = `/api/account/avatar?v=${encodeURIComponent(user.avatarUpdatedAt)}`;
-    img.alt = '';
-    img.decoding = 'async';
-    img.draggable = false;
-    img.addEventListener(
-      'error',
-      () => {
-        if (!el.isConnected) return;
-        el.replaceChildren();
-        el.textContent = initialFor(user.displayName);
-      },
-      { once: true }
-    );
-    el.appendChild(img);
-    return;
-  }
-  if (user && AVATAR_ICONS[user.avatar]) {
-    el.appendChild(createIcon(AVATAR_ICONS[user.avatar]));
-    return;
-  }
-  if (user) {
-    el.textContent = initialFor(user.displayName);
-    return;
-  }
-  el.appendChild(createIcon('#i-user'));
-}
-
-function formatDateTime(iso) {
-  const date = iso ? new Date(iso) : null;
-  if (!date || Number.isNaN(date.getTime())) return '未知时间';
-  const pad = (value) => String(value).padStart(2, '0');
-  return `${date.getMonth() + 1}月${date.getDate()}日 ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-/* ------------------------------------------------------------------ */
-/* 账号偏好和 API                                                      */
-/* ------------------------------------------------------------------ */
-
-function loadMeta() {
-  try {
-    const raw = window.localStorage.getItem(META_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    if (typeof parsed.userId !== 'string' || !parsed.userId) return null;
-    const version = Number(parsed.version);
-    return {
-      userId: parsed.userId,
-      version: Number.isInteger(version) && version >= 0 ? version : 0,
-      lastSyncAt: typeof parsed.lastSyncAt === 'string' ? parsed.lastSyncAt : null,
-      dirty: parsed.dirty === true,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function saveMeta() {
-  try {
-    if (meta) window.localStorage.setItem(META_KEY, JSON.stringify(meta));
-    else window.localStorage.removeItem(META_KEY);
-  } catch {
-    // 本地偏好写入失败时仍然可以继续使用当前会话。
-  }
-}
-
-function loadLocalOwner() {
-  try {
-    return window.localStorage.getItem(OWNER_KEY) || '';
-  } catch {
-    return '';
-  }
-}
-
-function setLocalOwner(userId) {
-  try {
-    if (userId) window.localStorage.setItem(OWNER_KEY, String(userId));
-    else window.localStorage.removeItem(OWNER_KEY);
-  } catch {
-    // 本地归属写入失败时，下次登录会按“未知归属”处理，仍不会静默上传。
-  }
-}
-
-function loadBase() {
-  try {
-    const raw = window.localStorage.getItem(BASE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    const result = validateBackup(parsed, { now: new Date() });
-    return result.ok ? result.data : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveBase(state) {
-  if (!state) return;
-  const result = validateBackup(state, { now: new Date() });
-  if (!result.ok) return;
-  try {
-    window.localStorage.setItem(BASE_KEY, JSON.stringify(result.data));
-  } catch {
-    // 配额不足时放弃保存共同基线；冲突界面会自动隐藏无法保证安全的“合并”选项。
-  }
-}
-
-function clearBase() {
-  try {
-    window.localStorage.removeItem(BASE_KEY);
-  } catch {
-    // 忽略本地配额或禁用存储导致的异常。
-  }
-}
 
 function stillCurrent(generation, userId) {
   return generation === accountGeneration && Boolean(currentUser) && currentUser.id === userId;
@@ -216,79 +85,14 @@ function isMetaForCurrentUser() {
 
 function updateMeta(next) {
   meta = next;
-  saveMeta();
+  saveMeta(meta);
   if (currentUser && next && next.userId === currentUser.id) setLocalOwner(currentUser.id);
   updateAccountUI();
 }
 
 function clearMeta() {
   meta = null;
-  saveMeta();
-}
-
-async function apiRequest(path, options = {}) {
-  const { method = 'GET', body, keepalive = false } = options;
-  const requestGeneration = accountGeneration;
-  const requestUserId = currentUser ? currentUser.id : null;
-  const controller = keepalive ? null : new AbortController();
-  const timer = controller ? window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS) : null;
-  let response;
-  try {
-    response = await fetch(path, {
-      method,
-      credentials: 'same-origin',
-      headers: {
-        Accept: 'application/json',
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: controller ? controller.signal : undefined,
-      keepalive,
-    });
-  } catch (error) {
-    const err = new Error(
-      error && error.name === 'AbortError'
-        ? '请求超时，请稍后重试。'
-        : '账号服务暂时不可用，请确认本地服务已更新并重启后重试。'
-    );
-    err.code = error && error.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK';
-    throw err;
-  } finally {
-    if (timer) window.clearTimeout(timer);
-  }
-
-  let payload = null;
-  try {
-    payload = await response.json();
-  } catch {
-    payload = null;
-  }
-
-  if (!response.ok) {
-    if (
-      payload &&
-      payload.error &&
-      payload.error.code === 'UNAUTHENTICATED' &&
-      requestGeneration === accountGeneration &&
-      (!currentUser || currentUser.id === requestUserId)
-    ) {
-      handleAuthExpired();
-    }
-    const fallback =
-      response.status === 404 || response.status === 405
-        ? '账号服务尚未启用，请重启最新版本的参禅町服务后重试。'
-        : response.status === 429
-        ? '操作过于频繁，请稍后再试。'
-        : response.status === 403
-          ? '没有权限执行该操作。'
-          : '请求失败，请稍后重试。';
-    const err = new Error(payload && payload.error && payload.error.message ? payload.error.message : fallback);
-    err.status = response.status;
-    err.code = payload && payload.error && payload.error.code ? payload.error.code : `HTTP_${response.status}`;
-    err.payload = payload;
-    throw err;
-  }
-  return payload || { ok: true };
+  saveMeta(meta);
 }
 
 /* ------------------------------------------------------------------ */
@@ -515,7 +319,7 @@ async function verifyEmailToken(token) {
   }
   openAuth('login', { kind: 'info', message: '正在验证邮箱，请稍候…' });
   try {
-    await apiRequest('/api/auth/verify-email', { method: 'POST', body: { token } });
+    await api.auth.verifyEmail(token);
     const email = authPendingEmail;
     openAuth('login', { kind: 'success', message: '邮箱验证成功，请登录。' });
     if (email) {
@@ -527,7 +331,7 @@ async function verifyEmailToken(token) {
     openAuth('login', {
       kind: 'error',
       message:
-        error.code === 'INVALID_TOKEN'
+        error.code === API_ERROR_CODES.INVALID_TOKEN
           ? '验证链接无效或已过期，请登录后重新发送验证邮件。'
           : error.message || '邮箱验证失败，请稍后重试。',
     });
@@ -566,7 +370,7 @@ async function onSubmitLogin(event) {
   const button = $('#login-submit');
   setAuthBusy(button, true, '正在登录…');
   try {
-    const result = await apiRequest('/api/auth/login', { method: 'POST', body: { email, password } });
+    const result = await api.auth.login(email, password);
     accountGeneration += 1;
     currentUser = result.user;
     syncState = 'idle';
@@ -577,14 +381,14 @@ async function onSubmitLogin(event) {
     hooks.toast('登录成功', 'success');
     await resolveAfterLogin();
   } catch (error) {
-    if (error.code === 'EMAIL_NOT_VERIFIED') {
+    if (error.code === API_ERROR_CODES.EMAIL_NOT_VERIFIED) {
       authPendingEmail = email.toLowerCase();
       openAuth('verify', {
         email: authPendingEmail,
         kind: 'info',
         message: '该邮箱尚未完成验证，请查收验证邮件或重新发送。',
       });
-    } else if (error.code === 'RATE_LIMITED') {
+    } else if (error.code === API_ERROR_CODES.RATE_LIMITED) {
       showAuthMessage('error', error.message || '操作过于频繁，请稍后再试。');
     } else {
       showAuthMessage('error', error.message || '登录失败，请稍后重试。');
@@ -611,10 +415,7 @@ async function onSubmitRegister(event) {
   const button = $('#register-submit');
   setAuthBusy(button, true, '正在创建账号…');
   try {
-    const result = await apiRequest('/api/auth/register', {
-      method: 'POST',
-      body: { displayName, email, password },
-    });
+    const result = await api.auth.register({ displayName, email, password });
     authPendingEmail = (result.email || email).toLowerCase();
     $('#register-form')?.reset();
     openAuth('verify', {
@@ -623,7 +424,7 @@ async function onSubmitRegister(event) {
       message: '账号已创建，验证邮件已发送。完成验证后即可登录。',
     });
   } catch (error) {
-    if (error.code === 'EMAIL_DELIVERY_FAILED') {
+    if (error.code === API_ERROR_CODES.EMAIL_DELIVERY_FAILED) {
       // 账号已保存但验证邮件未送达：直接切到验证视图，保留重新发送入口。
       authPendingEmail = email.toLowerCase();
       $('#register-form')?.reset();
@@ -635,7 +436,7 @@ async function onSubmitRegister(event) {
     } else {
       showAuthMessage(
         'error',
-        error.code === 'EMAIL_TAKEN'
+        error.code === API_ERROR_CODES.EMAIL_TAKEN
           ? '该邮箱已注册，请直接登录；如果忘记密码可以点击「忘记密码？」。'
           : error.message || '注册失败，请稍后重试。'
       );
@@ -655,7 +456,7 @@ async function onSubmitForgot(event) {
   const button = $('#forgot-submit');
   setAuthBusy(button, true, '正在发送…');
   try {
-    await apiRequest('/api/auth/password/forgot', { method: 'POST', body: { email } });
+    await api.auth.forgotPassword(email);
     authPendingEmail = email.toLowerCase();
     showAuthMessage(
       'success',
@@ -683,10 +484,7 @@ async function onSubmitReset(event) {
   const button = $('#reset-submit');
   setAuthBusy(button, true, '正在保存…');
   try {
-    await apiRequest('/api/auth/password/reset', {
-      method: 'POST',
-      body: { token: pendingResetToken, newPassword },
-    });
+    await api.auth.resetPassword(pendingResetToken, newPassword);
     pendingResetToken = '';
     $('#reset-form')?.reset();
     openAuth('login', { kind: 'success', message: '密码已重置，请使用新密码登录。' });
@@ -695,7 +493,7 @@ async function onSubmitReset(event) {
   } catch (error) {
     showAuthMessage(
       'error',
-      error.code === 'INVALID_TOKEN'
+      error.code === API_ERROR_CODES.INVALID_TOKEN
         ? '重置链接无效或已过期，请重新发起找回密码。'
         : error.message || '重置失败，请稍后重试。'
     );
@@ -712,10 +510,7 @@ async function onResendVerification() {
   const button = $('#resend-verification');
   setAuthBusy(button, true, '正在发送…');
   try {
-    await apiRequest('/api/auth/verify-email/resend', {
-      method: 'POST',
-      body: { email: authPendingEmail },
-    });
+    await api.auth.resendVerification(authPendingEmail);
     button.disabled = false;
     button.textContent = '重新发送验证邮件';
     showAuthMessage(
@@ -863,7 +658,7 @@ async function handleAvatarFile(file) {
     if (!stillCurrent(generation, userId)) return;
 
     showAccountMessage('info', '正在保存头像…');
-    const result = await apiRequest('/api/account/avatar', { method: 'POST', body: { dataUrl } });
+    const result = await api.account.uploadAvatar(dataUrl);
     if (!stillCurrent(generation, userId)) return;
     currentUser = result.user;
     fillAccountProfile();
@@ -888,10 +683,7 @@ async function onResetCustomAvatar() {
   const button = $('#avatar-reset-btn');
   if (button) button.disabled = true;
   try {
-    const result = await apiRequest('/api/account/profile', {
-      method: 'PATCH',
-      body: { avatar: 'initial' },
-    });
+    const result = await api.account.updateProfile({ avatar: 'initial' });
     if (!stillCurrent(generation, userId)) return;
     currentUser = result.user;
     fillAccountProfile();
@@ -924,10 +716,7 @@ async function onSubmitProfile(event) {
     // 自定义头像没有选中的预设单选项；只保存昵称时不能把它意外重置为首字母。
     if (avatarInput) patch.avatar = avatarInput.value;
     else if (currentUser.avatar !== 'custom') patch.avatar = 'initial';
-    const result = await apiRequest('/api/account/profile', {
-      method: 'PATCH',
-      body: patch,
-    });
+    const result = await api.account.updateProfile(patch);
     if (!stillCurrent(generation, userId)) return;
     currentUser = result.user;
     fillAccountProfile();
@@ -953,10 +742,7 @@ async function onChangePassword(event) {
   const button = $('#change-password-submit');
   setButtonBusy(button, true, '正在更新…');
   try {
-    await apiRequest('/api/account/password', {
-      method: 'POST',
-      body: { currentPassword, newPassword },
-    });
+    await api.account.changePassword(currentPassword, newPassword);
     $('#change-password-form')?.reset();
     showAccountMessage('success', '密码已更新，其他设备已退出登录。');
     hooks.toast('密码已更新', 'success');
@@ -965,7 +751,9 @@ async function onChangePassword(event) {
   } catch (error) {
     showAccountMessage(
       'error',
-      error.code === 'INVALID_CURRENT_PASSWORD' ? '当前密码不正确，请重新输入。' : error.message || '修改失败，请稍后重试。'
+      error.code === API_ERROR_CODES.INVALID_CURRENT_PASSWORD
+        ? '当前密码不正确，请重新输入。'
+        : error.message || '修改失败，请稍后重试。'
     );
   } finally {
     setButtonBusy(button, false);
@@ -980,13 +768,13 @@ async function loadSessions() {
   const requestId = ++sessionsRequestId;
   list.replaceChildren(createElement('p', 'field-hint', '正在读取登录设备…'));
   try {
-    const result = await apiRequest('/api/account/sessions');
+    const result = await api.account.getSessions();
     if (requestId !== sessionsRequestId || !userId || !stillCurrent(generation, userId)) return;
     renderSessions(Array.isArray(result.sessions) ? result.sessions : []);
   } catch (error) {
     if (requestId !== sessionsRequestId || !userId || !stillCurrent(generation, userId)) return;
     list.replaceChildren();
-    if (error.code !== 'UNAUTHENTICATED') {
+    if (error.code !== API_ERROR_CODES.UNAUTHENTICATED) {
       list.appendChild(createElement('p', 'field-hint', error.message || '读取登录设备失败。'));
     }
   }
@@ -1032,7 +820,7 @@ async function onRevokeSession(sessionId, button) {
   if (!sessionId) return;
   setButtonBusy(button, true, '退出中…');
   try {
-    await apiRequest(`/api/account/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
+    await api.account.revokeSession(sessionId);
     showAccountMessage('success', '该设备已退出登录。');
     hooks.toast('已退出该设备', 'success');
     await loadSessions();
@@ -1046,7 +834,7 @@ async function onRevokeOthers(button) {
   if (!button) return;
   setButtonBusy(button, true, '正在退出…');
   try {
-    const result = await apiRequest('/api/account/sessions/revoke-others', { method: 'POST' });
+    const result = await api.account.revokeOtherSessions();
     showAccountMessage(
       'success',
       result.revoked > 0 ? `已退出 ${result.revoked} 台其他设备。` : '没有其他需要退出的设备。'
@@ -1067,7 +855,7 @@ async function onExportAccountData(button) {
     button.setAttribute('aria-busy', 'true');
   }
   try {
-    const payload = await apiRequest('/api/account/export');
+    const payload = await api.account.exportAccountData();
     const json = JSON.stringify(payload, null, 2);
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -1106,7 +894,7 @@ async function onDeleteAccount(event) {
   const button = $('#delete-account-submit');
   setButtonBusy(button, true, '正在注销…');
   try {
-    await apiRequest('/api/account/delete', { method: 'POST', body: { password } });
+    await api.account.deleteAccount(password);
     $('#delete-account-form')?.reset();
     clearSessionState();
     clearBase();
@@ -1116,7 +904,9 @@ async function onDeleteAccount(event) {
   } catch (error) {
     showAccountMessage(
       'error',
-      error.code === 'INVALID_PASSWORD' ? '当前密码不正确，无法注销账号。' : error.message || '注销失败，请稍后重试。'
+      error.code === API_ERROR_CODES.INVALID_PASSWORD
+        ? '当前密码不正确，无法注销账号。'
+        : error.message || '注销失败，请稍后重试。'
     );
   } finally {
     setButtonBusy(button, false);
@@ -1125,10 +915,12 @@ async function onDeleteAccount(event) {
 
 async function logoutFromServer() {
   try {
-    await apiRequest('/api/auth/logout', { method: 'POST' });
+    await api.auth.logout();
     return { ok: true };
   } catch (error) {
-    if (error.code === 'UNAUTHENTICATED') return { ok: true, expired: true };
+    if (error.code === API_ERROR_CODES.UNAUTHENTICATED) {
+      return { ok: true, expired: true };
+    }
     return { ok: false, error };
   }
 }
@@ -1233,7 +1025,7 @@ function notifyLocalChange() {
   if (!isMetaForCurrentUser()) return;
   if (!meta.dirty) {
     meta = { ...meta, dirty: true };
-    saveMeta();
+    saveMeta(meta);
   }
   if (syncState === 'synced' || syncState === 'idle') syncState = 'dirty';
   updateAccountUI();
@@ -1241,11 +1033,7 @@ function notifyLocalChange() {
 }
 
 async function uploadSnapshot(data, baseVersion, keepalive = false) {
-  return apiRequest('/api/account/data', {
-    method: 'PUT',
-    body: { data, baseVersion },
-    keepalive,
-  });
+  return api.account.putData(data, baseVersion, { keepalive });
 }
 
 function applyCloudSnapshot(cloud, options = {}) {
@@ -1280,7 +1068,7 @@ async function handleSyncConflict(error) {
   syncState = 'conflict';
   updateAccountUI();
   try {
-    const cloud = await apiRequest('/api/account/data');
+    const cloud = await api.account.getData();
     if (!active()) return;
     const localValid = validateBackup(hooks.getLocalState(), { now: new Date() });
     const cloudValid = validateBackup(cloud.data, { now: new Date() });
@@ -1311,7 +1099,7 @@ async function handleSyncConflict(error) {
     openSyncChoice({ kind: 'conflict', cloud, base: loadBase() });
   } catch (err) {
     if (!active()) return;
-    if (err.code === 'UNAUTHENTICATED') return;
+    if (err.code === API_ERROR_CODES.UNAUTHENTICATED) return;
     syncState = 'error';
     updateAccountUI();
     if (hooks) hooks.toast(`读取云端数据失败：${err.message || '请稍后重试'}`, 'error');
@@ -1356,15 +1144,15 @@ async function pushLocalData(options = {}) {
       lastSyncAt: result.updatedAt || new Date().toISOString(),
       dirty: moreChanges || meta.dirty && localRevision !== revisionAtStart,
     };
-    saveMeta();
+    saveMeta(meta);
     saveBase(uploadedSnapshot);
     syncState = 'synced';
     uploaded = true;
   } catch (error) {
     if (!active()) return false;
-    if (error.code === 'SYNC_CONFLICT') {
+    if (error.code === API_ERROR_CODES.SYNC_CONFLICT) {
       await handleSyncConflict(error);
-    } else if (error.code === 'UNAUTHENTICATED') {
+    } else if (error.code === API_ERROR_CODES.UNAUTHENTICATED) {
       // apiRequest 已负责清理会话。
     } else {
       syncState = 'error';
@@ -1404,7 +1192,7 @@ async function resolveAfterLogin() {
         return;
       }
       const revisionAtStart = localRevision;
-      const cloud = await apiRequest('/api/account/data');
+      const cloud = await api.account.getData();
       if (!active()) return;
       hooks.flushLocalChanges?.();
       if (localRevision !== revisionAtStart) {
@@ -1425,7 +1213,7 @@ async function resolveAfterLogin() {
       return;
     }
 
-    const cloud = await apiRequest('/api/account/data');
+    const cloud = await api.account.getData();
     if (!active()) return;
     hooks.flushLocalChanges?.();
     const local = hooks.getLocalState();
@@ -1477,9 +1265,9 @@ async function resolveAfterLogin() {
     openSyncChoice({ kind: 'login', cloud, base: baseSnapshot });
   } catch (error) {
     if (!active()) return;
-    if (error.code === 'SYNC_CONFLICT') {
+    if (error.code === API_ERROR_CODES.SYNC_CONFLICT) {
       await handleSyncConflict(error);
-    } else if (error.code !== 'UNAUTHENTICATED') {
+    } else if (error.code !== API_ERROR_CODES.UNAUTHENTICATED) {
       syncState = 'error';
       updateAccountUI();
       hooks.toast(`同步失败：${error.message || '请稍后重试'}`, 'error');
@@ -1653,14 +1441,14 @@ async function resolveSyncChoice(action) {
     }
   } catch (error) {
     if (!active()) return;
-    if (error.code === 'SYNC_CONFLICT') {
+    if (error.code === API_ERROR_CODES.SYNC_CONFLICT) {
       pendingSyncChoice = null;
       setSyncChoiceBusy(false);
       syncChoiceBusy = false;
       await handleSyncConflict(error);
       return;
     }
-    if (error.code === 'UNAUTHENTICATED') {
+    if (error.code === API_ERROR_CODES.UNAUTHENTICATED) {
       pendingSyncChoice = null;
       return;
     }
@@ -1719,7 +1507,7 @@ async function onSyncNow() {
   updateAccountUI();
   try {
     const revisionAtStart = localRevision;
-    const cloud = await apiRequest('/api/account/data');
+    const cloud = await api.account.getData();
     if (!active() || !isMetaForCurrentUser()) return;
     hooks.flushLocalChanges?.();
     if (localRevision !== revisionAtStart) {
@@ -1748,7 +1536,7 @@ async function onSyncNow() {
     hooks.toast('当前已是最新数据。', 'info');
   } catch (error) {
     if (!active()) return;
-    if (error.code !== 'UNAUTHENTICATED') {
+    if (error.code !== API_ERROR_CODES.UNAUTHENTICATED) {
       syncState = 'error';
       hooks.toast(`同步失败：${error.message || '请稍后重试'}`, 'error');
     }
@@ -1775,7 +1563,7 @@ function flushPendingSync() {
         lastSyncAt: result.updatedAt || new Date().toISOString(),
         dirty: false,
       };
-      saveMeta();
+      saveMeta(meta);
     })
     .catch(() => {
       // 页面关闭时的最后一次同步失败会保留 dirty 标记，下次打开会重试。
@@ -1907,7 +1695,7 @@ function bindEvents() {
 
 async function restoreSession() {
   try {
-    const result = await apiRequest('/api/auth/me');
+    const result = await api.auth.me();
     if (result.authenticated && result.user) {
       accountGeneration += 1;
       currentUser = result.user;

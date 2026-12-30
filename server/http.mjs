@@ -3,9 +3,20 @@
  */
 import { rateLimit } from 'express-rate-limit';
 import { SESSION_COOKIE } from './config.mjs';
+import { API_ERROR_CODES, getApiErrorStatus } from '../src/api-errors.js';
 
-/** 统一失败响应：{ error: { code, message } }，可附带额外顶层字段（如 409 的 currentVersion）。 */
-export function sendError(res, status, code, message, extra = {}) {
+/**
+ * 统一失败响应：{ error: { code, message } }，状态码默认取自共享错误目录。
+ * options: { status?: number, extra?: object, headers?: Record<string,string> }
+ */
+export function sendApiError(res, code, message, options = {}) {
+  const status = options.status ?? getApiErrorStatus(code);
+  if (options.headers) {
+    for (const [name, value] of Object.entries(options.headers)) {
+      res.setHeader(name, value);
+    }
+  }
+  const extra = options.extra && typeof options.extra === 'object' ? options.extra : {};
   return res.status(status).json({ error: { code, message }, ...extra });
 }
 
@@ -42,7 +53,7 @@ export function createLimiter(rateLimits, key) {
     legacyHeaders: false,
     validate: false,
     handler: (req, res) => {
-      return sendError(res, 429, 'RATE_LIMITED', '请求过于频繁，请稍后再试');
+      return sendApiError(res, API_ERROR_CODES.RATE_LIMITED, '请求过于频繁，请稍后再试');
     },
   });
 }

@@ -1930,6 +1930,10 @@ test('静态资源 allowlist 回归：拒绝 .. / 编码穿越 / 反斜杠 / 服
     '/src/core.js',
     '/src/account.js',
     '/src/account-core.js',
+    '/src/api-errors.js',
+    '/src/api-client.js',
+    '/src/account-storage.js',
+    '/src/account-view.js',
     '/resource/BG/ready/bright/KURO_e012a.webp',
     '/preview-desktop.png',
     '/preview-account.png',
@@ -1944,7 +1948,9 @@ test('静态资源 allowlist 回归：拒绝 .. / 编码穿越 / 反斜杠 / 服
   const home = await rawHttpRequest(base, '/');
   assert.match(home.body, /<!doctype html>|<html/i);
   const accountJs = await rawHttpRequest(base, '/src/account.js');
-  assert.match(accountJs.body, /api\/auth\/me/);
+  assert.match(accountJs.body, /from '\.\/api-client\.js'/);
+  const apiClientJs = await rawHttpRequest(base, '/src/api-client.js');
+  assert.match(apiClientJs.body, /api\/auth\/me/);
   const coreJs = await rawHttpRequest(base, '/src/core.js');
   assert.match(coreJs.body, /validateBackup/);
   assert.equal(coreJs.body.includes('SQLite format 3'), false);
