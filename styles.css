@@ -7782,6 +7782,8 @@ dialog.modal--sync-choice {
 }
 
 .home-search-shell {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -7793,14 +7795,29 @@ dialog.modal--sync-choice {
   box-shadow: var(--glass-shadow);
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
-  transition: box-shadow 0.12s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .home-search-shell:focus-within {
   border-color: var(--bg-panel-border);
   background: var(--bg-panel-topbar);
+}
+
+.home-search-shell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
   box-shadow: 0 0 12px 1px var(--home-search-glow-soft),
-    0 0 28px 5px var(--home-search-glow), var(--glass-shadow);
+    0 0 28px 5px var(--home-search-glow);
+  transition: opacity 0.16s cubic-bezier(0.22, 0.8, 0.25, 1);
+  will-change: opacity;
+}
+
+.home-search-shell:focus-within::after {
+  opacity: 1;
 }
 
 .home-search-icon {
