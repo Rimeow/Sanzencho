@@ -13,7 +13,7 @@ import path from 'node:path';
 import { createApp, isLoopbackAddress, resolvePublicPath } from '../server/app.mjs';
 import { resolveConfig } from '../server/config.mjs';
 import { openDatabase } from '../server/db.mjs';
-import { createEmptyState } from '../src/core.js';
+import { createEmptyState, normalizeSettings } from '../src/core.js';
 
 // 保证“默认关闭开发发件箱”的用例不受外部环境变量影响
 delete process.env.DEV_MAILBOX;
@@ -236,7 +236,13 @@ function sessionIdForCookie(h, client) {
 function sampleState() {
   return {
     version: 1,
-    settings: { theme: 'dark', focusDuration: 45 },
+    settings: normalizeSettings({
+      theme: 'dark',
+      focusDuration: 45,
+      searchEngine: 'baidu',
+      background: { auto: false, light: 'KURO_e012a', dark: 'KURO_e101b2' },
+      modules: { enabled: ['notes', 'home', 'today', 'calendar', 'tasks'] },
+    }),
     events: [
       {
         id: 'evt-1',

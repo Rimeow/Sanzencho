@@ -2,7 +2,7 @@
  * 账号系统的纯数据逻辑：统计、判空与合并。
  * 不接触 DOM 或网络，可以在浏览器和 Node 测试中直接复用。
  */
-import { validateBackup } from './core.js';
+import { isPlainObject, validateBackup } from './core.js';
 
 export const ACCOUNT_AVATARS = Object.freeze(['initial', 'leaf', 'sun', 'moon', 'shield']);
 
@@ -94,11 +94,40 @@ function mergeRecords(localRecords, cloudRecords, baseRecords) {
 }
 
 /**
+ * 个性化设置合并：
+ * - 没有共同基线（首次登录把游客数据并入已有账号）时采用云端设置，确保新设备登录后
+ *   沿用账号中已有的主题、背景、搜索与模块顺序，而不是被新设备的默认值覆盖；
+ * - 有共同基线时按字段三方合并：只有一边修改该字段则采用修改的一边，两边都修改时采用云端；
+ * - 背景按亮色、暗色、自动轮换逐项合并，模块 enabled 作为整体顺序偏好合并。
+ */
+function mergePreferenceValue(local, cloud, base) {
+  if (isPlainObject(local) && isPlainObject(cloud) && isPlainObject(base)) {
+    const keys = new Set([
+      ...Object.keys(base),
+      ...Object.keys(local),
+      ...Object.keys(cloud),
+    ]);
+    const result = {};
+    for (const key of keys) {
+      result[key] = mergePreferenceValue(local[key], cloud[key], base[key]);
+    }
+    return result;
+  }
+  const localChanged = !sameValue(local, base);
+  const cloudChanged = !sameValue(cloud, base);
+  if (!localChanged && !cloudChanged) return base;
+  if (localChanged && !cloudChanged) return local;
+  if (!localChanged && cloudChanged) return cloud;
+  return sameValue(local, cloud) ? local : cloud;
+}
+
+/**
  * 合并本机与云端状态。
  * - 没有共同基线（首次登录把游客数据并入账号）时：保留双方独有记录，同一 ID/日期以本机为准；
  * - 传入上一次成功同步的 base 时做三方合并：只有一边修改/删除的记录采用修改的一边；
  *   两边都改了同一条且内容不同时以云端为准，避免陈旧本机覆盖云端较新的记录。
  * 专注记录按日期作为一条记录处理，避免重复累计造成“双倍专注时间”。
+ * 个性化设置始终跟随账号：无基线合并采用云端设置，有基线时按字段做三方合并。
  */
 export function mergeAccountStates(localState, cloudState, baseState = null) {
   const local = validateBackup(localState);
@@ -115,7 +144,7 @@ export function mergeAccountStates(localState, cloudState, baseState = null) {
   if (base) {
     return {
       version: local.data.version,
-      settings: { ...local.data.settings },
+      settings: mergePreferenceValue(local.data.settings, cloud.data.settings, base.settings),
       events: mergeArrays(local.data.events, cloud.data.events, base.events),
       tasks: mergeArrays(local.data.tasks, cloud.data.tasks, base.tasks),
       notes: mergeRecords(local.data.notes, cloud.data.notes, base.notes),
@@ -139,7 +168,7 @@ export function mergeAccountStates(localState, cloudState, baseState = null) {
 
   return {
     version: local.data.version,
-    settings: { ...local.data.settings },
+    settings: { ...cloud.data.settings },
     events: [...eventMap.values()],
     tasks: [...taskMap.values()],
     notes,

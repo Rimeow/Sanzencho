@@ -2,7 +2,7 @@
  * 参禅町 Sanzencho · 首次打开的示例数据
  * 所有日期都相对“今天”生成，按本地时区计算，不依赖 toISOString 截取日期。
  */
-import { addDays, formatDate, STATE_VERSION } from './core.js';
+import { addDays, formatDate, normalizeSettings, STATE_VERSION } from './core.js';
 
 export function createSeedState(now = new Date()) {
   const safeNow = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
@@ -150,10 +150,7 @@ export function createSeedState(now = new Date()) {
 
   return {
     version: STATE_VERSION,
-    settings: {
-      theme: 'light',
-      focusDuration: 25,
-    },
+    settings: normalizeSettings(),
     events,
     tasks,
     notes,

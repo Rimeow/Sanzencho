@@ -7,6 +7,7 @@ import {
   hasMeaningfulData,
   mergeAccountStates,
 } from '../src/account-core.js';
+import { normalizeSettings } from '../src/preferences.js';
 
 function event(id, title, date = '2026-12-30', start = '09:00', end = '10:00') {
   return { id, title, date, start, end, category: 'work', location: '', note: '' };
@@ -71,7 +72,11 @@ test('合并保留双方独有数据，同一条目本机优先', () => {
   const merged = mergeAccountStates(local, cloud);
   assert.equal(JSON.stringify(cloud), cloudBefore, '不应修改云端输入');
   assert.equal(JSON.stringify(local), localBefore, '不应修改本机输入');
-  assert.deepEqual(merged.settings, { theme: 'dark', focusDuration: 45 });
+  assert.deepEqual(
+    merged.settings,
+    normalizeSettings(),
+    '无基线合并到已有账号时，个性化设置采用云端账号值'
+  );
   assert.deepEqual(
     merged.events.map((item) => [item.id, item.title]),
     [
@@ -189,4 +194,74 @@ test('三方合并：一方删除且另一方未改时保持删除，本机新�
   });
   const merged = mergeAccountStates(local, cloud, base);
   assert.deepEqual(merged.tasks.map((item) => item.id), ['task-keep', 'task-new']);
+});
+
+test('无基线合并：个性设置采用云端账号值，不被新设备默认值覆盖', () => {
+  const localSettings = normalizeSettings({
+    theme: 'dark',
+    focusDuration: 45,
+    searchEngine: 'baidu',
+    background: { auto: false, light: 'KURO_e012a', dark: 'KURO_e101b2' },
+    modules: { enabled: ['tasks', 'home'] },
+  });
+  const cloudSettings = normalizeSettings({
+    theme: 'light',
+    focusDuration: 60,
+    searchEngine: 'google',
+    background: { auto: false, light: 'KURO_e013e', dark: 'ZETC_e103a' },
+    modules: { enabled: ['notes', 'calendar', 'home', 'today', 'tasks'] },
+  });
+  const local = state({ settings: localSettings });
+  const cloud = state({ settings: cloudSettings });
+  const localBefore = JSON.stringify(local);
+  const cloudBefore = JSON.stringify(cloud);
+  const merged = mergeAccountStates(local, cloud);
+  assert.deepEqual(merged.settings, cloudSettings);
+  assert.equal(JSON.stringify(local), localBefore);
+  assert.equal(JSON.stringify(cloud), cloudBefore);
+});
+
+test('三方合并：个性设置按字段合并，双方都修改的字段采用云端', () => {
+  const baseSettings = normalizeSettings();
+  const localSettings = normalizeSettings({
+    theme: 'dark',
+    focusDuration: 45,
+    searchEngine: 'baidu',
+    background: { auto: true, light: 'KURO_e012a', dark: 'ZETC_e020a' },
+    modules: { enabled: ['tasks', 'home', 'today', 'calendar', 'notes'] },
+  });
+  const cloudSettings = normalizeSettings({
+    theme: 'light',
+    focusDuration: 60,
+    searchEngine: 'bing',
+    background: { auto: true, light: 'ZETC_e202a', dark: 'KURO_e101b2' },
+    modules: { enabled: ['notes', 'calendar', 'home', 'today', 'tasks'] },
+  });
+  const merged = mergeAccountStates(
+    state({ settings: localSettings }),
+    state({ settings: cloudSettings }),
+    state({ settings: baseSettings })
+  );
+  assert.deepEqual(
+    merged.settings,
+    normalizeSettings({
+      theme: 'dark',
+      focusDuration: 60,
+      searchEngine: 'baidu',
+      background: { auto: true, light: 'KURO_e012a', dark: 'KURO_e101b2' },
+      modules: { enabled: ['notes', 'calendar', 'home', 'today', 'tasks'] },
+    }),
+    '本机单独修改的主题、搜索和亮色背景保留；双方都改的专注时长、模块顺序与云端修改的暗色背景采用云端'
+  );
+
+  const bothModules = mergeAccountStates(
+    state({ settings: normalizeSettings({ modules: { enabled: ['tasks', 'home'] } }) }),
+    state({ settings: normalizeSettings({ modules: { enabled: ['notes', 'home'] } }) }),
+    state({ settings: baseSettings })
+  );
+  assert.deepEqual(
+    bothModules.settings.modules.enabled,
+    ['notes', 'home'],
+    '模块顺序作为一个整体偏好，两边都修改时采用云端'
+  );
 });

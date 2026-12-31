@@ -3,6 +3,9 @@
  * 纯函数模块：不依赖 DOM、localStorage 或任何第三方库，可直接在 Node 中测试。
  * 所有日期均按本地时区处理，禁止使用 toISOString() 截取日期，避免跨日错位。
  */
+import { FOCUS_DURATIONS, THEMES, normalizeSettings } from './preferences.js';
+
+export { FOCUS_DURATIONS, THEMES, normalizeSettings };
 
 export const STORAGE_KEY = 'sanzencho.v1';
 export const STATE_VERSION = 1;
@@ -27,8 +30,6 @@ export const PRIORITY_LIST = Object.freeze([
   { id: 'low', label: '低' },
 ]);
 
-export const FOCUS_DURATIONS = Object.freeze([25, 45, 60]);
-export const THEMES = Object.freeze(['light', 'dark']);
 export const TASK_FILTERS = Object.freeze(['all', 'today', 'open', 'done']);
 
 export const WEEKDAY_NAMES = Object.freeze(['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']);
@@ -776,13 +777,9 @@ export function countNoteChars(text) {
 /* ------------------------------------------------------------------ */
 
 export function createEmptyState(settings = {}) {
-  const safeSettings = isPlainObject(settings) ? settings : {};
   return {
     version: STATE_VERSION,
-    settings: {
-      theme: THEMES.includes(safeSettings.theme) ? safeSettings.theme : 'light',
-      focusDuration: FOCUS_DURATIONS.includes(safeSettings.focusDuration) ? safeSettings.focusDuration : 25,
-    },
+    settings: normalizeSettings(settings),
     events: [],
     tasks: [],
     notes: {},
@@ -891,10 +888,7 @@ export function validateBackup(payload, options = {}) {
 
   // 设置
   const rawSettings = isPlainObject(candidate.settings) ? candidate.settings : {};
-  const settings = {
-    theme: THEMES.includes(rawSettings.theme) ? rawSettings.theme : 'light',
-    focusDuration: FOCUS_DURATIONS.includes(rawSettings.focusDuration) ? rawSettings.focusDuration : 25,
-  };
+  const settings = normalizeSettings(rawSettings);
 
   // 日程
   const events = [];
@@ -1064,10 +1058,7 @@ export function createBackup(state, exportedAt = new Date()) {
 
   const data = {
     version: STATE_VERSION,
-    settings: {
-      theme: THEMES.includes(rawSettings.theme) ? rawSettings.theme : 'light',
-      focusDuration: FOCUS_DURATIONS.includes(rawSettings.focusDuration) ? rawSettings.focusDuration : 25,
-    },
+    settings: normalizeSettings(rawSettings),
     events: events.map((event) => ({
       id: event.id,
       title: event.title,

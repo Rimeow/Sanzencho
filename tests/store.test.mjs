@@ -9,6 +9,7 @@ import {
   createEmptyState,
   deleteEvent,
   getFocusForDate,
+  normalizeSettings,
   recordFocusSession,
   todayStr,
   updateEvent,
@@ -16,9 +17,10 @@ import {
 } from '../src/core.js';
 
 function demoState(overrides = {}) {
+  const { settings, ...rest } = overrides;
   return {
     version: 1,
-    settings: { theme: 'light', focusDuration: 25 },
+    settings: normalizeSettings(settings || {}),
     events: [
       {
         id: 'e1',
@@ -53,7 +55,7 @@ function demoState(overrides = {}) {
     ],
     notes: { '2026-12-29': '今天不错。' },
     focus: { '2026-12-29': { minutes: 25, sessions: 1 } },
-    ...overrides,
+    ...rest,
   };
 }
 
@@ -188,7 +190,7 @@ test('默认 seed：生成相对今天的完整示例数据，且二次加载不
 
   assert.equal(store.getLoadStatus(), 'seeded');
   assert.equal(state.version, 1);
-  assert.deepEqual(state.settings, { theme: 'light', focusDuration: 25 });
+  assert.deepEqual(state.settings, normalizeSettings());
 
   // 至少 5 条日程，分布在今天 / 明天 / 后天
   assert.ok(state.events.length >= 5);
@@ -349,7 +351,10 @@ test('clear：清空后刷新仍为空状态，不会重新生成示例数据', 
 
   // 保留设置时只清空内容数据
   const preserved = store.clear({ theme: 'dark', focusDuration: 45 });
-  assert.deepEqual(preserved.settings, { theme: 'dark', focusDuration: 45 });
+  assert.deepEqual(
+    preserved.settings,
+    normalizeSettings({ theme: 'dark', focusDuration: 45 })
+  );
   assert.equal(preserved.events.length, 0);
 });
 

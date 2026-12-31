@@ -40,6 +40,7 @@ import {
   isValidDateStr,
   isValidTime,
   minutesToTime,
+  normalizeSettings,
   recordFocusSession,
   relativeDayLabel,
   shiftMonth,
@@ -681,20 +682,20 @@ test('createEmptyState 提供完整结构并校验 settings', () => {
   const empty = createEmptyState();
   assert.deepEqual(empty, {
     version: 1,
-    settings: { theme: 'light', focusDuration: 25 },
+    settings: normalizeSettings(),
     events: [],
     tasks: [],
     notes: {},
     focus: {},
   });
-  assert.deepEqual(createEmptyState({ theme: 'dark', focusDuration: 45 }).settings, {
-    theme: 'dark',
-    focusDuration: 45,
-  });
-  assert.deepEqual(createEmptyState({ theme: 'purple', focusDuration: 30 }).settings, {
-    theme: 'light',
-    focusDuration: 25,
-  });
+  assert.deepEqual(
+    createEmptyState({ theme: 'dark', focusDuration: 45 }).settings,
+    normalizeSettings({ theme: 'dark', focusDuration: 45 })
+  );
+  assert.deepEqual(
+    createEmptyState({ theme: 'purple', focusDuration: 30 }).settings,
+    normalizeSettings({ theme: 'purple', focusDuration: 30 })
+  );
   assert.equal(STORAGE_KEY, 'sanzencho.v1');
   assert.equal(CATEGORY_LABELS.work, '工作');
 });
@@ -702,7 +703,7 @@ test('createEmptyState 提供完整结构并校验 settings', () => {
 test('createBackup 导出稳定的信封结构，包含完整且相互隔离的数据副本', () => {
   const state = {
     version: 1,
-    settings: { theme: 'dark', focusDuration: 45 },
+    settings: normalizeSettings({ theme: 'dark', focusDuration: 45 }),
     events: [makeEvent({ id: 'e1', title: '评审', category: 'study', location: 'A', note: 'n' })],
     tasks: [makeTask({ id: 't1', title: '交报告', dueDate: '2026-12-30', priority: 'high', done: true, createdAt: '2026-12-28T01:00:00.000Z' })],
     notes: { '2026-12-29': '一行\n两行' },
@@ -714,7 +715,7 @@ test('createBackup 导出稳定的信封结构，包含完整且相互隔离的�
   assert.equal(backup.exportedAt, '2026-12-29T06:00:00.000Z');
   assert.deepEqual(backup.data, {
     version: 1,
-    settings: { theme: 'dark', focusDuration: 45 },
+    settings: normalizeSettings({ theme: 'dark', focusDuration: 45 }),
     events: [makeEvent({ id: 'e1', title: '评审', category: 'study', location: 'A', note: 'n' })],
     tasks: [makeTask({ id: 't1', title: '交报告', dueDate: '2026-12-30', priority: 'high', done: true, createdAt: '2026-12-28T01:00:00.000Z' })],
     notes: { '2026-12-29': '一行\n两行' },
@@ -741,7 +742,14 @@ test('validateBackup 清洗字段：非法类别、优先级、日期、随记�
     exportedAt: '2026-12-29T06:00:00.000Z',
     data: {
       version: 1,
-      settings: { theme: 'neon', focusDuration: 30, extra: 'drop-me' },
+      settings: {
+        theme: 'neon',
+        focusDuration: 30,
+        extra: 'drop-me',
+        searchEngine: 'baidu',
+        background: { auto: false, light: 'KURO_e012a', dark: 'not-a-background' },
+        modules: { enabled: ['notes', 'missing', 'home', 'notes'] },
+      },
       events: [
         {
           id: 'e1',
@@ -793,6 +801,13 @@ test('validateBackup 清洗字段：非法类别、优先级、日期、随记�
   assert.equal(result.data.settings.theme, 'light');
   assert.equal(result.data.settings.focusDuration, 25);
   assert.equal('extra' in result.data.settings, false);
+  assert.equal(result.data.settings.searchEngine, 'baidu');
+  assert.deepEqual(result.data.settings.background, {
+    auto: false,
+    light: 'KURO_e012a',
+    dark: 'ZETC_e020a',
+  });
+  assert.deepEqual(result.data.settings.modules.enabled, ['notes', 'home']);
 
   assert.equal(result.data.events.length, 1);
   assert.deepEqual(result.data.events[0], {
@@ -872,7 +887,7 @@ test('validateBackup 为缺失或重复的 id 生成唯一 id，并支持精简�
   const taskIds = result.data.tasks.map((item) => item.id);
   assert.equal(new Set(taskIds).size, 3);
   // 缺失的可选字段被补齐
-  assert.deepEqual(result.data.settings, { theme: 'light', focusDuration: 25 });
+  assert.deepEqual(result.data.settings, normalizeSettings());
   assert.deepEqual(result.data.notes, {});
   assert.deepEqual(result.data.focus, {});
   assert.equal(result.data.tasks[1].priority, 'medium');

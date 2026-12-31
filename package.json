@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test tests/core.test.mjs tests/store.test.mjs tests/account-core.test.mjs tests/account.api.test.mjs tests/migrations.test.mjs tests/api-client.test.mjs tests/home.test.mjs tests/modules.test.mjs",
+    "test": "node --test tests/core.test.mjs tests/store.test.mjs tests/account-core.test.mjs tests/account.api.test.mjs tests/migrations.test.mjs tests/api-client.test.mjs tests/home.test.mjs tests/modules.test.mjs tests/preferences.test.mjs",
     "db:migrate": "node scripts/migrate.mjs"
   },
   "engines": {

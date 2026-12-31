@@ -60,12 +60,15 @@ import { createSeedState } from './seed.js';
 import { createStore, createMemoryStorage } from './store.js';
 import {
   BACKGROUND_SETS,
-  BACKGROUND_DEFAULTS,
   backgroundSrc,
   backgroundThumbSrc,
 } from './backgrounds.js';
 import { initAccount } from './account.js';
-import { renderHomeView } from './home.js';
+import { HOME_ENGINE_STORAGE_KEY, renderHomeView } from './home.js';
+import {
+  mergeLegacyPreferences,
+  normalizeSearchEngineId,
+} from './preferences.js';
 import {
   MODULE_CATALOG,
   canDisableModule,
@@ -74,9 +77,8 @@ import {
   isModulePermitted,
 } from './module-catalog.js';
 import {
-  loadModulePreferences,
+  MODULE_PREFERENCES_KEY,
   reorderModules,
-  saveModulePreferences,
   setModuleEnabled,
 } from './module-preferences.js';
 import {
@@ -157,22 +159,26 @@ const store = createStore({
 let state = store.load();
 
 const BG_STORAGE_KEY = 'sanzencho.background.v1';
+const PREFERENCES_MIGRATION_KEY = 'sanzencho.preferences.migrated.v1';
+let pendingPreferenceMigrationSync = migrateLegacyPreferences();
 const BG_ROTATE_MS = 60_000;
 const BACKGROUND_FADE_MS = 320;
-let backgroundPrefs = loadBackgroundPrefs();
 let backgroundRotationTimer = null;
 let backgroundTransitionTimer = null;
 let appliedBackgroundKey = '';
 let account = null;
 const moduleApi = createApiClient({ timeoutMs: 15_000 });
-let modulePreferences = loadModulePreferences();
 let moduleAccessState = { permissions: [], modules: [] };
 let moduleAccessUserId = null;
 let moduleBusyId = null;
 
 let knownToday = todayStr(new Date());
 const initialYearMonth = getYearMonth(knownToday);
-const initialVisibleModules = getVisibleModules(modulePreferences.enabled, [], MODULE_CATALOG);
+const initialVisibleModules = getVisibleModules(
+  state.settings.modules.enabled,
+  [],
+  MODULE_CATALOG
+);
 
 const ui = {
   view: initialVisibleModules.some((module) => module.id === 'home')
@@ -929,10 +935,10 @@ function toast(message, type = 'success', options = {}) {
 /* 持久化与通用刷新                                                     */
 /* ------------------------------------------------------------------ */
 
-function persist() {
+function persist(options = {}) {
   try {
     store.save(state);
-    if (account) account.notifyLocalChange();
+    if (options.sync !== false && account) account.notifyLocalChange();
     return true;
   } catch (err) {
     console.error('[Sanzencho] 保存到本地存储失败', err);
@@ -954,13 +960,21 @@ function applyAccountState(nextState) {
   }
   applyTheme();
   startBackgroundRotation();
+  if (!isViewAvailable(ui.view)) ui.view = getFallbackView();
+  if (focusTimer.phase === 'idle') focusResetFromSettings();
+  renderModuleNav();
   renderCurrentView();
   updateWorkbench();
   syncNav();
+  renderModuleEditor();
 }
 
 function getVisibleModulesNow() {
-  return getVisibleModules(modulePreferences.enabled, moduleAccessState.permissions, MODULE_CATALOG);
+  return getVisibleModules(
+    state.settings.modules.enabled,
+    moduleAccessState.permissions,
+    MODULE_CATALOG
+  );
 }
 
 function isViewAvailable(viewId) {
@@ -1015,7 +1029,11 @@ function scrollMainTop() {
 }
 
 const VIEW_RENDERERS = Object.freeze({
-  home: renderHomeView,
+  home: () =>
+    renderHomeView({
+      searchEngine: state.settings.searchEngine,
+      onSearchEngineChange: setSearchEngine,
+    }),
   today: renderTodayView,
   calendar: renderCalendarView,
   tasks: renderTasksView,
@@ -1068,42 +1086,66 @@ function currentBackgroundMode() {
   return state.settings.theme === 'dark' ? 'dark' : 'light';
 }
 
-function loadBackgroundPrefs() {
-  const defaults = {
-    auto: true,
-    light: BACKGROUND_DEFAULTS.light,
-    dark: BACKGROUND_DEFAULTS.dark,
-  };
+/**
+ * 旧版本把模块、背景与搜索引擎偏好分别保存在独立 localStorage 键中。
+ * 首次升级时把这些值并入 state.settings，之后统一随账号数据同步。
+ */
+function migrateLegacyPreferences() {
+  const storage = storageProbe.storage;
+  const legacyKeys = [BG_STORAGE_KEY, MODULE_PREFERENCES_KEY, HOME_ENGINE_STORAGE_KEY];
+  let changed = false;
   try {
-    const raw = storageProbe.storage.getItem(BG_STORAGE_KEY);
-    if (!raw) return defaults;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return defaults;
-    const prefs = { ...defaults };
-    if (typeof parsed.auto === 'boolean') prefs.auto = parsed.auto;
-    for (const theme of ['light', 'dark']) {
-      const id = parsed[theme];
-      if (typeof id === 'string' && BACKGROUND_SETS[theme].some((item) => item.id === id)) {
-        prefs[theme] = id;
+    if (storage.getItem(PREFERENCES_MIGRATION_KEY) !== '1') {
+      const legacy = {};
+      try {
+        const rawBackground = storage.getItem(BG_STORAGE_KEY);
+        if (rawBackground !== null) {
+          const parsed = JSON.parse(rawBackground);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            legacy.background = parsed;
+          }
+        }
+      } catch {
+        // 旧背景偏好损坏时忽略，保留当前设置。
+      }
+      try {
+        const rawModules = storage.getItem(MODULE_PREFERENCES_KEY);
+        if (rawModules !== null) {
+          const parsed = JSON.parse(rawModules);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            legacy.modules = parsed;
+          }
+        }
+      } catch {
+        // 旧模块偏好损坏时忽略，保留当前设置。
+      }
+      try {
+        const rawEngine = storage.getItem(HOME_ENGINE_STORAGE_KEY);
+        if (rawEngine !== null) legacy.searchEngine = rawEngine;
+      } catch {
+        // 旧搜索引擎偏好读取失败时保留当前设置。
+      }
+      const result = mergeLegacyPreferences(state.settings, legacy);
+      if (result.changed) {
+        state = store.save({ ...state, settings: result.settings });
+        changed = true;
       }
     }
-    return prefs;
   } catch {
-    return defaults;
+    return false;
   }
-}
-
-function saveBackgroundPrefs() {
   try {
-    storageProbe.storage.setItem(BG_STORAGE_KEY, JSON.stringify(backgroundPrefs));
+    for (const key of legacyKeys) storage.removeItem(key);
+    storage.setItem(PREFERENCES_MIGRATION_KEY, '1');
   } catch {
-    // 背景偏好写入失败不影响主数据使用。
+    // 清理旧键或写入迁移标记失败不影响已保存到主状态中的设置。
   }
+  return changed;
 }
 
 function backgroundPosition(mode) {
   const set = BACKGROUND_SETS[mode] || BACKGROUND_SETS.light;
-  let index = set.findIndex((item) => item.id === backgroundPrefs[mode]);
+  let index = set.findIndex((item) => item.id === state.settings.background[mode]);
   if (index < 0) index = 0;
   return { set, index };
 }
@@ -1231,12 +1273,14 @@ function refreshBackgroundPicker() {
     note.textContent = `当前：${mode === 'dark' ? '暗色' : '亮色'}模式 · 共 ${set.length} 张 · 每 60 秒自动轮换`;
   }
   const autoBtn = $('#bg-auto-toggle');
-  if (autoBtn) autoBtn.setAttribute('aria-pressed', backgroundPrefs.auto ? 'true' : 'false');
+  if (autoBtn) {
+    autoBtn.setAttribute('aria-pressed', state.settings.background.auto ? 'true' : 'false');
+  }
   const grid = $('#bg-grid');
   if (!grid) return;
   grid.replaceChildren(
     ...set.map((item) => {
-      const active = backgroundPrefs[mode] === item.id;
+      const active = state.settings.background[mode] === item.id;
       return h(
         'button',
         {
@@ -1286,7 +1330,7 @@ function stopBackgroundRotation() {
 
 function startBackgroundRotation() {
   stopBackgroundRotation();
-  if (!backgroundPrefs.auto) return;
+  if (!state.settings.background.auto) return;
   backgroundRotationTimer = window.setInterval(() => {
     if (document.hidden) return;
     rotateBackground();
@@ -1296,25 +1340,27 @@ function startBackgroundRotation() {
 function rotateBackground() {
   const mode = currentBackgroundMode();
   const { set, index } = backgroundPosition(mode);
-  backgroundPrefs[mode] = set[(index + 1) % set.length].id;
-  saveBackgroundPrefs();
+  state.settings.background[mode] = set[(index + 1) % set.length].id;
+  // 自动轮换只是本机展示进度，不把它当作账号偏好改动频繁上传；
+  // 用户手动选择背景或切换自动轮换时会正常同步。
+  persist({ sync: false });
   applyBackground(mode);
 }
 
 function setBackgroundChoice(id) {
   const mode = currentBackgroundMode();
   if (!BACKGROUND_SETS[mode].some((item) => item.id === id)) return;
-  backgroundPrefs[mode] = id;
-  backgroundPrefs.auto = false;
-  saveBackgroundPrefs();
+  state.settings.background[mode] = id;
+  state.settings.background.auto = false;
+  persist();
   stopBackgroundRotation();
   applyBackground(mode);
   refreshBackgroundPicker();
 }
 
 function toggleBackgroundAuto() {
-  backgroundPrefs.auto = !backgroundPrefs.auto;
-  saveBackgroundPrefs();
+  state.settings.background.auto = !state.settings.background.auto;
+  persist();
   startBackgroundRotation();
   refreshBackgroundPicker();
 }
@@ -1363,6 +1409,14 @@ function setTheme(theme) {
 
 function toggleTheme() {
   setTheme(state.settings.theme === 'dark' ? 'light' : 'dark');
+}
+
+/** 主页搜索引擎偏好属于账号个性设置，由主页视图通过回调更新并保存。 */
+function setSearchEngine(engineId) {
+  const next = normalizeSearchEngineId(engineId);
+  if (state.settings.searchEngine === next) return;
+  state.settings.searchEngine = next;
+  persist();
 }
 
 /* ------------------------------------------------------------------ */
@@ -3742,7 +3796,7 @@ function renderModuleEditor() {
   if (!list) return;
   renderModuleManager(list, {
     catalog: MODULE_CATALOG,
-    enabledIds: modulePreferences.enabled,
+    enabledIds: state.settings.modules.enabled,
     permissions: moduleAccessState.permissions,
     accessModules: moduleAccessState.modules,
     authenticated: Boolean(account?.getCurrentUser()),
@@ -3821,27 +3875,29 @@ function openModuleManager() {
 function toggleModule(moduleId) {
   const module = getModuleById(moduleId, MODULE_CATALOG);
   if (!module) return;
-  const currentlyEnabled = modulePreferences.enabled.includes(moduleId);
+  const previous = state.settings.modules.enabled;
+  const currentlyEnabled = previous.includes(moduleId);
   if (!currentlyEnabled && !isModulePermitted(module, moduleAccessState.permissions, MODULE_CATALOG)) {
     setModuleManagerStatus($('#modules-status'), `“${module.label}”需要管理员授权后才能添加。`, 'error');
     return;
   }
-  if (currentlyEnabled && !canDisableModule(moduleId, modulePreferences.enabled, moduleAccessState.permissions, MODULE_CATALOG)) {
+  if (currentlyEnabled && !canDisableModule(moduleId, previous, moduleAccessState.permissions, MODULE_CATALOG)) {
     setModuleManagerStatus($('#modules-status'), '至少需要保留一个可用模块。', 'error');
     return;
   }
   const next = setModuleEnabled(
-    modulePreferences,
+    state.settings.modules,
     moduleId,
     !currentlyEnabled,
     MODULE_CATALOG,
     moduleAccessState.permissions
   );
-  if (next.enabled.length === modulePreferences.enabled.length && next.enabled.every((id, index) => id === modulePreferences.enabled[index])) {
+  if (next.enabled.length === previous.length && next.enabled.every((id, index) => id === previous[index])) {
     setModuleManagerStatus($('#modules-status'), '模块栏未发生变化。', 'info');
     return;
   }
-  modulePreferences = saveModulePreferences(next);
+  state.settings.modules = next;
+  persist();
   applyModuleUiChange();
   setModuleManagerStatus(
     $('#modules-status'),
@@ -3854,15 +3910,16 @@ function toggleModule(moduleId) {
 
 /** 保存拖动或键盘调整后的顺序，并立即同步左侧导航。 */
 function reorderModuleItems(nextOrder, movedModuleId) {
-  const previous = modulePreferences.enabled;
-  const next = reorderModules(modulePreferences, nextOrder, MODULE_CATALOG);
+  const previous = state.settings.modules.enabled;
+  const next = reorderModules(state.settings.modules, nextOrder, MODULE_CATALOG);
   if (
     next.enabled.length === previous.length &&
     next.enabled.every((id, index) => id === previous[index])
   ) {
     return;
   }
-  modulePreferences = saveModulePreferences(next);
+  state.settings.modules = next;
+  persist();
   applyModuleUiChange();
   const module = getModuleById(movedModuleId, MODULE_CATALOG);
   setModuleManagerStatus(
@@ -4220,12 +4277,15 @@ function afterStateReplaced() {
   if (!isViewAvailable(ui.view)) ui.view = getFallbackView();
 
   applyTheme();
+  startBackgroundRotation();
   focusResetFromSettings();
   upcomingSignature = '';
   setImportStatus('', 'info');
+  renderModuleNav();
   syncNav();
   renderCurrentView();
   updateWorkbench();
+  renderModuleEditor();
   lastMinuteKey = `${knownToday}|${new Date().getHours() * 60 + new Date().getMinutes()}`;
 }
 
@@ -4417,7 +4477,13 @@ function init() {
     replaceLocalState: applyAccountState,
     flushLocalChanges: flushNoteSaveIfNeeded,
     toast,
-    onSessionChange: (user) => refreshModuleAccessState(user),
+    onSessionChange: (user) => {
+      refreshModuleAccessState(user);
+      if (user && pendingPreferenceMigrationSync) {
+        pendingPreferenceMigrationSync = false;
+        account?.notifyLocalChange();
+      }
+    },
   });
   renderModuleEditor();
 

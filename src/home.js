@@ -2,38 +2,23 @@
  * 参禅町 Sanzencho · 主页与网页搜索
  * 纯原生 ESM：负责大型品牌标识、搜索框、搜索引擎偏好与常用网址扩展位。
  */
+import {
+  DEFAULT_SEARCH_ENGINE_ID,
+  SEARCH_ENGINES,
+  buildSearchUrl,
+  normalizeSearchEngineId,
+} from './preferences.js';
+
+export {
+  DEFAULT_SEARCH_ENGINE_ID,
+  SEARCH_ENGINES,
+  buildSearchUrl,
+  normalizeSearchEngineId,
+} from './preferences.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 export const HOME_ENGINE_STORAGE_KEY = 'sanzencho.home.engine.v1';
-export const DEFAULT_SEARCH_ENGINE_ID = 'bing';
 export const DEFAULT_HOME_SHORTCUTS = Object.freeze([]);
-
-export const SEARCH_ENGINES = Object.freeze([
-  Object.freeze({
-    id: 'bing',
-    label: '必应',
-    domain: 'bing.com',
-    mark: 'B',
-    endpoint: 'https://www.bing.com/search',
-    queryParam: 'q',
-  }),
-  Object.freeze({
-    id: 'baidu',
-    label: '百度',
-    domain: 'baidu.com',
-    mark: '百',
-    endpoint: 'https://www.baidu.com/s',
-    queryParam: 'wd',
-  }),
-  Object.freeze({
-    id: 'google',
-    label: 'Google',
-    domain: 'google.com',
-    mark: 'G',
-    endpoint: 'https://www.google.com/search',
-    queryParam: 'q',
-  }),
-]);
 
 let draftQuery = '';
 let disposeEngineDropdown = null;
@@ -56,12 +41,6 @@ function element(tag, className, text) {
   return el;
 }
 
-export function normalizeSearchEngineId(value) {
-  return SEARCH_ENGINES.some((engine) => engine.id === value)
-    ? value
-    : DEFAULT_SEARCH_ENGINE_ID;
-}
-
 export function loadSearchEngineId(storage = window.localStorage) {
   try {
     return normalizeSearchEngineId(storage.getItem(HOME_ENGINE_STORAGE_KEY));
@@ -78,17 +57,6 @@ export function saveSearchEngineId(engineId, storage = window.localStorage) {
     // 本地存储不可用时仅放弃记忆偏好，不影响本次搜索。
   }
   return normalized;
-}
-
-/** 根据搜索词与搜索引擎生成外部搜索地址；空搜索返回 null。 */
-export function buildSearchUrl(query, engineId = DEFAULT_SEARCH_ENGINE_ID) {
-  const text = String(query ?? '').trim();
-  if (!text) return null;
-  const normalized = normalizeSearchEngineId(engineId);
-  const engine = SEARCH_ENGINES.find((item) => item.id === normalized);
-  const url = new URL(engine.endpoint);
-  url.searchParams.set(engine.queryParam, text);
-  return url.href;
 }
 
 function safeExternalUrl(value) {
@@ -129,7 +97,11 @@ function renderShortcuts(shortcuts) {
  * 创建主页视图。后续可在 shortcuts 中传入 [{ label, url, description? }] 增加常用网址。
  */
 export function renderHomeView(options = {}) {
-  const { shortcuts = DEFAULT_HOME_SHORTCUTS } = options;
+  const {
+    shortcuts = DEFAULT_HOME_SHORTCUTS,
+    searchEngine,
+    onSearchEngineChange = null,
+  } = options;
   if (disposeEngineDropdown) {
     disposeEngineDropdown();
     disposeEngineDropdown = null;
@@ -177,7 +149,9 @@ export function renderHomeView(options = {}) {
   input.value = draftQuery;
 
   const engineWrap = element('div', 'home-engine-wrap');
-  let selectedEngine = normalizeSearchEngineId(loadSearchEngineId());
+  let selectedEngine = normalizeSearchEngineId(
+    searchEngine === undefined || searchEngine === null ? loadSearchEngineId() : searchEngine
+  );
   let activeOptionId = selectedEngine;
   const engineLabel = element(
     'span',
@@ -259,9 +233,15 @@ export function renderHomeView(options = {}) {
     if (returnFocus) engineTrigger.focus({ preventScroll: true });
   }
 
+  function persistEngineChoice() {
+    if (typeof onSearchEngineChange === 'function') onSearchEngineChange(selectedEngine);
+    else saveSearchEngineId(selectedEngine);
+  }
+
   function selectEngine(id) {
-    selectedEngine = saveSearchEngineId(id);
+    selectedEngine = normalizeSearchEngineId(id);
     syncSelectedEngine();
+    persistEngineChoice();
     closeMenu(true);
   }
 
@@ -335,7 +315,7 @@ export function renderHomeView(options = {}) {
       return;
     }
     draftQuery = input.value;
-    saveSearchEngineId(selectedEngine);
+    persistEngineChoice();
     const link = document.createElement('a');
     link.href = url;
     link.target = '_blank';
