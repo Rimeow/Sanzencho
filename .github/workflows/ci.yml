@@ -36,11 +36,22 @@ jobs:
         run: npm install --global node-gyp@11.4.1
 
       - name: Build better-sqlite3 from source
+        id: native-build
         run: |
+          set -o pipefail
           NODE_BIN="$(command -v node)" \
           NODE_GYP_BIN="$(command -v node-gyp)" \
           PYTHON_BIN="$(command -v python3)" \
-          bash deploy/scripts/build-native.sh "$PWD"
+          bash deploy/scripts/build-native.sh "$PWD" 2>&1 | tee /tmp/sanzencho-native-build.log
+
+      - name: Report native build failure
+        if: failure() && steps.native-build.outcome == 'failure'
+        run: |
+          if [ -s /tmp/sanzencho-native-build.log ]; then
+            tail -n 120 /tmp/sanzencho-native-build.log
+            message="$(tail -n 25 /tmp/sanzencho-native-build.log | tr '\n' ' ' | sed 's/%/%25/g' | cut -c1-3500)"
+            echo "::error title=better-sqlite3 native build failed::${message}"
+          fi
 
       - name: Run tests
         run: npm test
