@@ -41,7 +41,7 @@ cd E:\personal-schedule-workbench
 npm install
 ```
 
-项目根目录的 `.npmrc` 启用了 `ignore-scripts=true`，因为 `better-sqlite3@13` 已随包提供各平台预编译二进制；这样可以避免在未安装 Visual Studio / C++ 构建工具时触发 `node-gyp` 本地编译。安装完成后应看到 `node_modules`。
+项目根目录的 `.npmrc` 启用了 `ignore-scripts=true`，因为 `better-sqlite3@13` 已随包提供各平台预编译二进制；这样可以避免在未安装 Visual Studio / C++ 构建工具时触发 `node-gyp` 本地编译。安装完成后应看到 `node_modules`。但在 **Alibaba Cloud Linux 3**（GLIBC 2.32）等较旧 glibc 的生产系统上，该预编译文件要求 GLIBC 2.33 / 2.34，无法直接加载；生产部署必须按 [DEPLOYMENT.md](DEPLOYMENT.md) 用系统 GCC、Python 3.8、node-gyp 在 ECS 上从源码编译 `better-sqlite3`，不能跳过该步骤。
 
 **Windows 一键启动：** 双击项目根目录的 `start.bat`，脚本会检测 Node.js 与 `node_modules`（缺失时会尝试运行 `npm install --ignore-scripts`），启动本地服务并自动打开浏览器。需要指定端口时，可运行 `start.bat 5174`。
 
@@ -129,7 +129,7 @@ npm test
 sanzencho-workbench/
 ├── package.json          # 项目元信息、依赖与 start / test / db:migrate / db:backup / admin:bootstrap 脚本
 ├── package-lock.json     # 锁定依赖版本
-├── .npmrc                # 使用 better-sqlite3 预编译二进制，跳过安装脚本
+├── .npmrc                # 跳过 npm 安装脚本；生产旧 glibc 由部署脚本编译原生模块
 ├── .env.example          # 服务端配置示例（端口、SMTP、生产环境、代理等）
 ├── .gitignore            # 忽略 node_modules、data、.env 与日志
 ├── DEPLOYMENT.md         # 首次生产部署、更新、回滚、备份与监控指南
@@ -142,6 +142,7 @@ sanzencho-workbench/
 │   ├── caddy/Caddyfile   # Caddy HTTPS 反向代理示例
 │   ├── env/production.env.example # 生产环境变量模板
 │   ├── scripts/deploy.sh # 备份、迁移、切换 release、健康检查与失败回退
+│   ├── scripts/build-native.sh # 在目标 Linux 上编译并验证 better-sqlite3 原生模块
 │   └── systemd/
 │       ├── sanzencho.service        # Node 服务单元与进程沙箱
 │       ├── sanzencho-backup.service # 在线备份单元
@@ -334,7 +335,7 @@ sanzencho-workbench/
 
 ## 技术说明
 
-- 前端为原生 HTML + CSS + JavaScript ES Modules，无构建步骤；后端为 Node.js 22 + Express 5 + better-sqlite3（SQLite 3.54）+ cookie-parser + helmet + express-rate-limit + zod + nodemailer，依赖与版本见 `package.json` / `package-lock.json`。`.npmrc` 跳过依赖安装脚本，直接使用 better-sqlite3 随包提供的预编译二进制；无需安装 Visual Studio 或 C++ 构建工具。
+- 前端为原生 HTML + CSS + JavaScript ES Modules，无构建步骤；后端为 Node.js 22 + Express 5 + better-sqlite3（SQLite 3.54）+ cookie-parser + helmet + express-rate-limit + zod + nodemailer，依赖与版本见 `package.json` / `package-lock.json`。`.npmrc` 跳过依赖安装脚本，开发环境与常见现代 Linux 使用 better-sqlite3 随包提供的预编译二进制；无需安装 Visual Studio 或 C++ 构建工具。生产 ECS 若使用 Alibaba Cloud Linux 3（GLIBC 2.32），则由 `deploy/scripts/build-native.sh` 用 GCC、Python 3.8 与 node-gyp 现场编译兼容的二进制，并在发布前验证可加载。
 - `server.mjs` 加载 `.env`（若存在）、校验端口并启动 `server/app.mjs` 中的 Express 应用：只监听 `127.0.0.1`（`HOST` 可覆盖），默认端口 `5173`；提供账号 API、静态资源与安全响应头；未知 `/api` 返回 JSON 404，静态资源不暴露 `data/`、`server/`、`tests/`、`node_modules/`、`package.json`、`package-lock.json`、`start.bat` 与隐藏文件；所有响应带 `Cache-Control: no-store`；端口被占用或权限不足时给出中文提示并提供优雅退出。
 - 认证安全：密码使用 Node `crypto.scrypt`（N=16384、r=8、p=1、16 字节随机盐，constant-time 比较），不保存明文；会话、邮箱验证与密码重置令牌都为 32 字节随机值，数据库只保存 SHA-256 哈希，验证/重置令牌一次性并设置有效期；任何认证接口（注册、重发验证、忘记密码、登录等）的 HTTP 响应都不返回原始令牌；会话 Cookie 为 HttpOnly、SameSite=Lax、Path=/，Max-Age 30 天，生产环境 Secure；修改类请求若带 Origin 必须与当前站点或 `APP_ORIGIN` 匹配；注册、登录、忘记密码、重发验证、重置密码以及修改密码/删除账号有独立限流。未验证邮箱重复注册不会覆盖已有账号的密码或昵称，只会重发验证邮件，避免账号接管。静态资源使用严格公开路径白名单（仅 `/`、`/index.html`、`/legal.html`、`/styles.css`、`/README.md`、`/src/**`、`/resource/**`、根级 `/preview-*.png`），拒绝 `..`、反斜杠、隐藏文件与所有服务端/数据/依赖文件。
 - 邮件发送：配置 `SMTP_HOST` 时由 nodemailer 发送验证与重置邮件；未配置时，非生产环境把邮件写入 `email_outbox` 并在控制台输出链接，任何 HTTP 响应都不包含令牌；`NODE_ENV=production` 且未配置 SMTP 时在打开数据库和监听端口之前直接拒绝启动。SMTP 发送对连接超时、网络错误、4xx 等可重试错误在当前请求内最多尝试 3 次（间隔 250ms、750ms），`EAUTH`、5xx 等永久错误不重试；每次失败记录错误类型、尝试次数、错误码与截断原因，不记录收件人、令牌、链接或正文。最终失败抛出 `MailDeliveryError`（`EMAIL_DELIVERY_FAILED`），注册、重发验证与找回密码接口不会把它当作成功。当前仍是无持久队列的同步重试：若进程在请求中崩溃可能丢失一封待发邮件，生产上线前应接入真实 SMTP 并用真实邮箱实测。可选开发发件箱需要显式设置 `DEV_MAILBOX=true`，且仅在非生产、未配置 SMTP、请求来自本机回环地址时可用；生产环境强制关闭。

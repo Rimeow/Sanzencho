@@ -32,11 +32,23 @@ jobs:
       - name: Install dependencies from lockfile
         run: npm ci
 
+      - name: Install node-gyp for native validation
+        run: npm install --global node-gyp@11.4.1
+
+      - name: Build better-sqlite3 from source
+        run: |
+          NODE_BIN="$(command -v node)" \
+          NODE_GYP_BIN="$(command -v node-gyp)" \
+          PYTHON_BIN="$(command -v python3)" \
+          bash deploy/scripts/build-native.sh "$PWD"
+
       - name: Run tests
         run: npm test
 
       - name: Validate deployment script syntax
-        run: bash -n deploy/scripts/deploy.sh
+        run: |
+          bash -n deploy/scripts/deploy.sh
+          bash -n deploy/scripts/build-native.sh
 
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high

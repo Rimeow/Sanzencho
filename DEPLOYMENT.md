@@ -8,6 +8,7 @@
 | --- | --- |
 | 云服务器 | 阿里云 ECS |
 | 操作系统 | Alibaba Cloud Linux 3（RHEL 8 / CentOS 8 兼容，使用 `dnf`、`systemd`、`firewalld`） |
+| C/C++ 工具链 | GCC 10、Python 3.8、node-gyp 11.4.1（用于编译 `better-sqlite3`） |
 | 地域 | 中国内地（成都） |
 | 公网 IPv4 | `47.108.228.238` |
 | 站点域名 | `sanzencho.com` |
@@ -22,6 +23,7 @@
 
 - 站点只使用不带 `www` 的 `sanzencho.com`。以后如需 `www.sanzencho.com`，要另行添加 DNS 记录、Caddy 站点配置和跳转规则。
 - **SMTP 密码不写入仓库、文档或模板。** 首次部署时只为服务器 `/etc/sanzencho/sanzencho.env` 的 `SMTP_PASS` 填写真实密码，并保持该文件为 `root:sanzencho`、权限 `640`。
+- Alibaba Cloud Linux 3 的 GLIBC 为 **2.32**，而 `better-sqlite3@13.2.0` 自带的 Linux 预编译二进制要求 GLIBC 2.33 / 2.34。因此生产环境不能直接使用该预编译文件，必须在 ECS 上通过 GCC + node-gyp 从源码编译；仓库的首次部署步骤与发布脚本已自动化此过程。
 - 该 ECS 位于中国内地。通过域名对外提供网站服务前，必须确认 `sanzencho.com` 已完成 **ICP 备案**并接入阿里云；未完成备案时，80 / 443 上的公网访问可能被拦截。备案不影响先在 ECS 内完成本机部署和健康检查。
 - 如果以后更换 ECS 或公网 IP，必须同步更新域名 A 记录，并在 Caddy 启动前确认新地址的 80 / 443 已放行。
 
@@ -39,6 +41,7 @@
 | `deploy/caddy/Caddyfile` | `sanzencho.com` 的 Caddy 自动 HTTPS 与反向代理配置 |
 | `deploy/env/production.env.example` | 已按 `sanzencho.com` 与阿里云邮件推送预填的生产环境模板 |
 | `deploy/scripts/deploy.sh` | 后续版本发布：拉取标签、备份、迁移、切换、健康检查 |
+| `deploy/scripts/build-native.sh` | 在目标 ECS 上编译并验证 `better-sqlite3` 原生模块 |
 | `scripts/bootstrap-admin.mjs` | 空数据库首次创建超级管理员 |
 | `scripts/backup.mjs` | 基于 better-sqlite3 在线备份 API 的备份工具 |
 
@@ -80,12 +83,13 @@
 
 ### 2. 安装 Node.js 22 与 Caddy
 
-Alibaba Cloud Linux 3 使用 `dnf`。先安装基础工具，并通过 NodeSource 安装 Node.js 22、通过 Caddy 官方 COPR 仓库安装 Caddy 2：
+Alibaba Cloud Linux 3 使用 `dnf`。先安装基础工具、Node.js 22、Caddy 2，以及编译 `better-sqlite3` 所需的 GCC / Python / node-gyp：
 
 ```bash
 sudo dnf makecache
 sudo dnf update -y
 sudo dnf install -y git curl tar ca-certificates dnf-plugins-core
+sudo dnf install -y gcc-c++ make python38
 
 # Node.js 22（NodeSource RPM 仓库）
 curl -fsSL https://rpm.nodesource.com/setup_22.x -o /tmp/nodesource_setup.sh
@@ -96,21 +100,28 @@ rm -f /tmp/nodesource_setup.sh
 # Caddy 2（Caddy 官方 COPR，面向 RHEL / CentOS 8 兼容系统）
 sudo dnf copr enable -y @caddy/caddy
 sudo dnf install -y caddy
+
+# better-sqlite3 本地编译工具
+sudo /usr/bin/npm install --global node-gyp@11.4.1
 ```
 
 安装后确认：
 
 ```bash
-node --version          # 应显示 v22.x
-npm --version
-command -v node         # 应为 /usr/bin/node
+/usr/bin/node --version                         # 应显示 v22.x
+/usr/bin/npm --version
+/usr/bin/node /usr/bin/node-gyp --version       # 应显示 node-gyp 版本
+/usr/bin/python3.8 --version
+g++ --version
 git --version
 curl --version
 caddy version
 rpm -q caddy
 ```
 
-systemd 单元使用 `/usr/bin/node`；如果 `command -v node` 不是这个路径，请调整 `sanzencho.service` 与后续命令中的 Node 路径。
+**不要使用 nvm 安装的 `/root/.nvm/...` Node/npm 来运行服务或发布脚本。** 即使 root 交互 shell 中的 `command -v node` 因 nvm 排在前面而显示 nvm 路径，也请以 `/usr/bin/node -v` 和 `/usr/bin/npm -v` 为准。systemd 单元固定使用 `/usr/bin/node`，`deploy.sh` 默认优先使用 `/usr/bin/node` 与 `/usr/bin/npm`；`/root/.nvm` 目录通常无法被 `sanzencho` 服务用户访问。如果不使用 nvm，也可以忽略这套路径差异。
+
+`better-sqlite3@13.2.0` 的 Linux 预编译文件要求 GLIBC 2.33 / 2.34，而 Alibaba Cloud Linux 3 提供 GLIBC 2.32。构建步骤会用这里的 GCC、Python 3.8 与 node-gyp 在本机重新编译；node-gyp 首次构建会下载匹配 `/usr/bin/node` 版本的头文件，ECS 需能访问 `nodejs.org`。
 
 > 如果 `dnf copr enable @caddy/caddy` 因该镜像的仓库映射而失败，可改用 Caddy [官方 Linux 静态二进制](https://caddyserver.com/docs/install#static-binaries) 安装到 `/usr/local/bin/caddy` 并按官方说明创建 `caddy` systemd 服务，或启用 EPEL 后安装其 `caddy` 包（版本可能较旧）。下方命令仍以 Caddy 已作为 `caddy` 服务安装为前提。参考 [NodeSource 安装说明](https://github.com/nodesource/distributions) 与 [Caddy 安装说明](https://caddyserver.com/docs/install#fedora-redhat-centos)。
 
@@ -181,10 +192,10 @@ getenforce
 
 ## 二、获取首个 release
 
-下面的示例使用包含本指南与目标环境模板的发布标签 `v1.0.1`。如果仓库最新标签不同，请替换变量中的标签。
+下面的示例使用包含本指南、目标环境模板与原生模块编译步骤的发布标签 `v1.0.2`。如果仓库最新标签不同，请替换变量中的标签。
 
 ```bash
-RELEASE_TAG="v1.0.1"
+RELEASE_TAG="v1.0.2"
 RELEASE="$(date -u +%Y%m%dT%H%M%SZ)-${RELEASE_TAG}"
 
 sudo git clone --depth 1 --branch "$RELEASE_TAG" \
@@ -193,20 +204,24 @@ sudo git clone --depth 1 --branch "$RELEASE_TAG" \
 
 sudo chown -R sanzencho:sanzencho "/opt/sanzencho/releases/$RELEASE"
 sudo install -d -o sanzencho -g sanzencho -m 700 /tmp/sanzencho-npm-cache
-sudo -u sanzencho env HOME=/tmp/sanzencho-npm-cache \
+sudo -u sanzencho env HOME=/tmp/sanzencho-npm-cache PATH=/usr/bin:/bin \
   npm_config_cache=/tmp/sanzencho-npm-cache \
   npm_config_ignore_scripts=true \
-  bash -c "cd '/opt/sanzencho/releases/$RELEASE' && npm ci --omit=dev"
+  bash -c "cd '/opt/sanzencho/releases/$RELEASE' && /usr/bin/npm ci --omit=dev"
 sudo rm -rf /tmp/sanzencho-npm-cache
 
 sudo chown -R root:root "/opt/sanzencho/releases/$RELEASE"
+sudo bash "/opt/sanzencho/releases/$RELEASE/deploy/scripts/build-native.sh" \
+  "/opt/sanzencho/releases/$RELEASE"
 sudo ln -sfn "/opt/sanzencho/releases/$RELEASE" /opt/sanzencho/current
 ```
 
 说明：
 
 - 代码目录安装后归 root 所有、服务用户只读，Node 进程不能修改自己的代码。
-- `.npmrc` 默认关闭安装脚本；`npm_config_ignore_scripts=true` 是额外保护。`better-sqlite3` 使用随包预编译二进制。
+- `.npmrc` 默认关闭安装脚本；`npm_config_ignore_scripts=true` 是额外保护。`npm ci` 之后必须执行 `build-native.sh`，用当前 ECS 的 GCC 10 / Python 3.8 / node-gyp 重新编译 `better-sqlite3`。
+- 该编译步骤会生成 `node_modules/better-sqlite3/build/Release/better_sqlite3.node`；`better-sqlite3` 的加载器优先使用这个本地构建，因此不会再加载要求 GLIBC 2.33 / 2.34 的随包预编译文件。脚本会自动做一次 `:memory:` 数据库加载验证。
+- 不要把本地平台（例如 Windows）构建出的 `.node` 文件复制到 ECS，也不要跳过原生编译步骤。
 - 发布必须使用明确标签，不要在生产服务器用 `git pull` 覆盖当前目录。
 - 不要把本地 `node_modules`、`data/`、`.env` 上传到服务器；服务器用 `npm ci --omit=dev` 自己安装依赖。
 
@@ -403,6 +418,30 @@ sudo ls -lh /var/backups/sanzencho
 
 SMTP 的真实投递、重置链接和 Cookie 只能在正式域名与正式邮件服务下完成最终验证；本地测试通过不等于这些项目已经完成。
 
+### 常见错误：GLIBC_2.33 / GLIBC_2.34 not found
+
+如果日志出现：
+
+```text
+/lib64/libc.so.6: version `GLIBC_2.33' not found
+```
+
+原因是部署到了 `better-sqlite3@13.2.0` 自带的预编译二进制，而 Alibaba Cloud Linux 3 的 GLIBC 2.32 不满足要求。`npm ci` 后没有执行本地编译，或编译失败后仍继续使用该 release，都会触发此错误。
+
+- 使用 `v1.0.2` 或更新版本时，每个 release 都应包含 `deploy/scripts/build-native.sh`。在已执行 `npm ci` 的 release 上重新编译：
+
+  ```bash
+  sudo bash /opt/sanzencho/current/deploy/scripts/build-native.sh /opt/sanzencho/current
+  ls -l /opt/sanzencho/current/node_modules/better-sqlite3/build/Release/better_sqlite3.node
+  ```
+
+  编译脚本会验证 `:memory:` 数据库可以加载；成功后重新执行迁移和初始化命令。
+
+- 如果 `/opt/sanzencho/current/deploy/scripts/build-native.sh` 不存在，说明当前仍是 `v1.0.1` 或更早版本。请按「获取首个 release」使用 `v1.0.2` 重新准备 release 并更新 `current` 软链接，再继续初始化和启动；不要使用旧版本发布脚本更新到新版本。
+- 如果提示缺少编译工具或 node-gyp，按「安装 Node.js 22 与 Caddy」补齐 `gcc-c++`、`make`、`python38` 与 `node-gyp@11.4.1`，然后重试。
+
+不要通过替换 `/lib64`、升级或混用系统 glibc、修改 `/etc/ld.so.conf`、使用 nvm Node 或强行指向其它平台二进制来解决该问题；这些做法会破坏系统运行库或 Node ABI 的一致性。
+
 ## 八、后续更新
 
 ### 1. 发布前
@@ -432,15 +471,18 @@ sudo bash /opt/sanzencho/current/deploy/scripts/deploy.sh v1.1.0
 
 脚本会按顺序执行：
 
-1. 验证当前服务健康、参数与目录；
+1. 验证当前服务健康、参数与目录，并检查 Node、npm、node-gyp、Python 3.8 与 GCC/G++/make；
 2. 把指定标签克隆到新的 release 目录；
-3. 以服务用户安装生产依赖（禁用 npm 安装脚本）；
-4. 停止 systemd 服务，把代码目录设为 root 只读所有；
-5. 生成部署前备份并校验；
-6. 运行数据库迁移；
-7. 原子切换 `current` 软链接；
-8. 启动服务并轮询 `http://127.0.0.1:5173/api/health` 约 20 秒；
-9. 成功时打印版本、上一版本、备份文件与数据库结构版本。
+3. 以服务用户安装生产依赖，并保持 npm 安装脚本禁用；
+4. 将代码目录设为 root 只读所有，并用新 release 中的 `build-native.sh` 编译 `better-sqlite3`；
+5. 停止 systemd 服务；
+6. 生成部署前备份并校验；
+7. 运行数据库迁移；
+8. 原子切换 `current` 软链接；
+9. 启动服务并轮询 `http://127.0.0.1:5173/api/health` 约 20 秒；
+10. 成功时打印版本、上一版本、备份文件与数据库结构版本。
+
+原生模块编译发生在新 release 目录中，并且在停止旧服务之前完成；编译失败不会影响正在运行的当前版本。发布服务器必须已按「安装 Node.js 22 与 Caddy」安装 `gcc-c++`、`make`、`python38` 与 `node-gyp@11.4.1`，否则 `deploy.sh` 会在预检阶段停止。
 
 **更新期间服务会短暂停止。** 对当前规模，这比让旧进程继续访问可能已迁移的数据库更安全。脚本在备份或迁移失败时不会切换版本；服务原本在运行则尝试恢复旧服务。
 

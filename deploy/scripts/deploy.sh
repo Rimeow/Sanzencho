@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 参禅町 Sanzencho · Linux 发布脚本
 # 仅用于已经完成首次部署（存在 current 与 systemd 服务）的服务器。
-# 流程：准备 release → 停止服务 → 部署前备份 → 数据库迁移 → 切换 current → 启动并健康检查。
+# 流程：准备 release（含编译原生模块）→ 停止服务 → 部署前备份 → 数据库迁移 → 切换 current → 启动并健康检查。
 set -Eeuo pipefail
 umask 022
 
@@ -14,8 +14,22 @@ ENV_FILE="${SANZENCHO_ENV_FILE:-/etc/sanzencho/sanzencho.env}"
 BACKUP_DIR="${SANZENCHO_BACKUP_DIR:-/var/backups/sanzencho}"
 REPO_URL="${SANZENCHO_REPO_URL:-https://github.com/Rimeow/Sanzencho.git}"
 HEALTH_URL="${SANZENCHO_HEALTH_URL:-http://127.0.0.1:5173/api/health}"
-NODE_BIN="${NODE_BIN:-$(command -v node || true)}"
-NPM_BIN="${NPM_BIN:-$(command -v npm || true)}"
+if [[ -z "${NODE_BIN:-}" ]]; then
+  if [[ -x /usr/bin/node ]]; then
+    NODE_BIN="/usr/bin/node"
+  else
+    NODE_BIN="$(command -v node || true)"
+  fi
+fi
+if [[ -z "${NPM_BIN:-}" ]]; then
+  if [[ -x /usr/bin/npm ]]; then
+    NPM_BIN="/usr/bin/npm"
+  else
+    NPM_BIN="$(command -v npm || true)"
+  fi
+fi
+NODE_GYP_BIN="${NODE_GYP_BIN:-/usr/bin/node-gyp}"
+PYTHON_BIN="${PYTHON_BIN:-/usr/bin/python3.8}"
 
 usage() {
   cat <<'EOF'
@@ -25,7 +39,7 @@ usage() {
   sudo bash deploy/scripts/deploy.sh v1.1.0
 
 该脚本用于已上线服务器的后续发布，会短暂停止服务：
-  1. 拉取指定 Git 标签到新的 releases 目录并安装生产依赖
+  1. 拉取指定 Git 标签到新的 releases 目录、安装生产依赖并编译 better-sqlite3
   2. 停止 systemd 服务
   3. 生成并校验部署前数据库备份
   4. 运行数据库迁移
@@ -39,6 +53,9 @@ usage() {
   SANZENCHO_REPO_URL      默认 https://github.com/Rimeow/Sanzencho.git
   SANZENCHO_USER          默认 sanzencho
   SANZENCHO_SERVICE_NAME  默认 sanzencho
+  NODE_BIN / NPM_BIN      默认优先 /usr/bin/node、/usr/bin/npm，不使用 /root/.nvm
+  NODE_GYP_BIN            默认 /usr/bin/node-gyp
+  PYTHON_BIN              默认 /usr/bin/python3.8
 
 首次部署请按 DEPLOYMENT.md 执行，不要直接运行本脚本。
 EOF
@@ -88,11 +105,13 @@ if [[ ! "$REF" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
   die "版本标签格式无效。建议使用类似 v1.1.0 的 Git 标签，不接受空格或路径字符。"
 fi
 
-for required in git curl systemctl runuser readlink date sed tail mktemp; do
+for required in git curl systemctl runuser readlink date sed tail mktemp make g++; do
   command -v "$required" >/dev/null 2>&1 || die "缺少命令：$required"
 done
 [[ -n "$NODE_BIN" && -x "$NODE_BIN" ]] || die "找不到可执行的 node"
 [[ -n "$NPM_BIN" && -x "$NPM_BIN" ]] || die "找不到可执行的 npm"
+[[ -x "$NODE_GYP_BIN" ]] || die "找不到 node-gyp：${NODE_GYP_BIN}。请执行 sudo /usr/bin/npm install -g node-gyp@11.4.1，或设置 NODE_GYP_BIN。"
+[[ -x "$PYTHON_BIN" ]] || die "找不到 Python：${PYTHON_BIN}。请执行 sudo dnf install -y gcc-c++ make python38，或设置 PYTHON_BIN。"
 [[ "$(id -u)" -eq 0 ]] || die "请使用 root 权限运行（例如 sudo bash deploy/scripts/deploy.sh $REF）"
 [[ -d "$RELEASES_DIR" ]] || die "发布目录不存在：$RELEASES_DIR"
 [[ -f "$ENV_FILE" ]] || die "环境文件不存在：$ENV_FILE"
@@ -127,13 +146,19 @@ chown -R "${RUN_USER}:${RUN_USER}" "$RELEASE_DIR"
 NPM_CACHE_DIR="$(mktemp -d /tmp/sanzencho-npm-cache.XXXXXX)"
 chown "${RUN_USER}:${RUN_USER}" "$NPM_CACHE_DIR"
 chmod 700 "$NPM_CACHE_DIR"
-if ! (cd "$RELEASE_DIR" && runuser -u "$RUN_USER" -- env HOME="$NPM_CACHE_DIR" npm_config_cache="$NPM_CACHE_DIR" npm_config_ignore_scripts=true "$NPM_BIN" ci --omit=dev); then
+if ! (cd "$RELEASE_DIR" && runuser -u "$RUN_USER" -- env HOME="$NPM_CACHE_DIR" PATH=/usr/bin:/bin npm_config_cache="$NPM_CACHE_DIR" npm_config_ignore_scripts=true "$NPM_BIN" ci --omit=dev); then
   rm -rf "$NPM_CACHE_DIR"
   chown -R root:root "$RELEASE_DIR"
   die "npm ci 失败；当前服务、current 与数据库均未改动。失败目录保留在 ${RELEASE_DIR}"
 fi
 rm -rf "$NPM_CACHE_DIR"
 chown -R root:root "$RELEASE_DIR"
+
+note "用当前系统工具链编译 better-sqlite3"
+if ! NODE_BIN="$NODE_BIN" NODE_GYP_BIN="$NODE_GYP_BIN" PYTHON_BIN="$PYTHON_BIN" \
+  bash "$RELEASE_DIR/deploy/scripts/build-native.sh" "$RELEASE_DIR"; then
+  die "better-sqlite3 原生模块编译失败；当前服务、current 与数据库均未改动。失败目录保留在 ${RELEASE_DIR}"
+fi
 
 note "停止服务 ${SERVICE_NAME}"
 systemctl stop "$SERVICE_NAME"
