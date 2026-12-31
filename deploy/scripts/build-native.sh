@@ -55,6 +55,9 @@ echo "  Python：$("$PYTHON_BIN" --version 2>&1)（${PYTHON_BIN}）"
 echo "  模块目录：${MODULE_DIR}"
 
 CACHE_DIR="$(mktemp -d /tmp/sanzencho-node-gyp.XXXXXX)"
+NODE_DIR="$(dirname "$NODE_BIN")"
+NODE_GYP_DIR="$(dirname "$NODE_GYP_BIN")"
+BUILD_PATH="${NODE_DIR}:${NODE_GYP_DIR}:/usr/bin:/bin"
 cleanup() {
   rm -rf "$CACHE_DIR"
 }
@@ -62,7 +65,7 @@ trap cleanup EXIT
 
 if ! (
   cd "$MODULE_DIR"
-  env HOME="$CACHE_DIR" XDG_CACHE_HOME="$CACHE_DIR" PATH=/usr/bin:/bin \
+  env HOME="$CACHE_DIR" XDG_CACHE_HOME="$CACHE_DIR" PATH="$BUILD_PATH" \
     "$NODE_BIN" "$NODE_GYP_BIN" rebuild --release --force_build=1 --python="$PYTHON_BIN"
 ); then
   die "node-gyp 未完成编译。请检查 GCC/G++、Python、make 与 Node 头文件下载网络是否正常。"
