@@ -314,9 +314,19 @@
       <div class="views" id="view-root"></div>
     </div>
 
-    <!-- 右侧工作台（主页隐藏；今日 / 日历 / 待办 / 随记可见） -->
-    <aside class="workbench" aria-label="今日工作台">
-      <section class="wb-card focus-card" id="focus-card" data-phase="idle" aria-labelledby="focus-heading">
+    <!-- 右侧小工具栏（主页隐藏；今日 / 日历 / 待办 / 随记可见，可关闭、添加与收起至边框） -->
+    <aside class="workbench" id="workbench" aria-label="小工具栏">
+      <header class="workbench-head">
+        <div>
+          <p class="eyebrow">WORKBENCH</p>
+          <h2 class="workbench-heading serif" id="workbench-heading">小工具栏</h2>
+        </div>
+        <button type="button" class="workbench-collapse" id="workbench-collapse" aria-label="收起小工具栏至右侧边框" title="收起至边框" aria-controls="workbench-widgets" aria-expanded="true">
+          <svg class="icon" aria-hidden="true"><use href="#i-chev-right"></use></svg>
+        </button>
+      </header>
+      <div class="workbench-widgets" id="workbench-widgets">
+      <section class="wb-card focus-card" id="focus-card" data-workbench-widget="focus" data-phase="idle" aria-labelledby="focus-heading">
         <header class="wb-head">
           <div>
             <p class="eyebrow">FOCUS</p>
@@ -358,7 +368,7 @@
         <p class="focus-hint" id="focus-hint">选择时长，开始一段不被打扰的时间。</p>
       </section>
 
-      <section class="wb-card summary-card" aria-labelledby="summary-heading">
+      <section class="wb-card summary-card" data-workbench-widget="summary" aria-labelledby="summary-heading">
         <header class="wb-head">
           <div>
             <p class="eyebrow">TODAY</p>
@@ -396,7 +406,7 @@
         <p class="summary-week" id="summary-week"></p>
       </section>
 
-      <section class="wb-card upcoming-card" aria-labelledby="upcoming-heading">
+      <section class="wb-card upcoming-card" data-workbench-widget="upcoming" aria-labelledby="upcoming-heading">
         <header class="wb-head">
           <div>
             <p class="eyebrow">UP NEXT</p>
@@ -407,7 +417,7 @@
         <div class="upcoming-list" id="upcoming-list"></div>
       </section>
 
-      <section class="wb-card data-card" aria-labelledby="data-heading">
+      <section class="wb-card data-card" data-workbench-widget="data" aria-labelledby="data-heading">
         <header class="wb-head">
           <div>
             <p class="eyebrow">BACKUP</p>
@@ -429,6 +439,22 @@
         </div>
         <p class="data-status" id="data-card-status" role="status" hidden></p>
       </section>
+      </div>
+      <div class="workbench-empty" id="workbench-empty" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+        <p>还没有显示的小工具。点击下方「添加小工具」即可重新添加到右侧工具栏。</p>
+      </div>
+      <div class="workbench-foot">
+        <button type="button" class="workbench-add" id="workbench-add" aria-expanded="false" aria-controls="workbench-add-menu">
+          <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+          <span>添加小工具</span>
+        </button>
+        <div class="workbench-add-menu" id="workbench-add-menu" role="group" aria-label="可添加的小工具" hidden></div>
+      </div>
+      <button type="button" class="workbench-expand" id="workbench-expand" aria-label="展开小工具栏" title="展开小工具栏" aria-controls="workbench-widgets" aria-expanded="false">
+        <svg class="icon" aria-hidden="true"><use href="#i-chev-left"></use></svg>
+        <span class="workbench-expand-label">小工具</span>
+      </button>
     </aside>
   </div>
 

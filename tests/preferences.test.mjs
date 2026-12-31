@@ -6,6 +6,7 @@ import {
   DEFAULT_FOCUS_DURATION,
   DEFAULT_SEARCH_ENGINE_ID,
   DEFAULT_THEME,
+  DEFAULT_WORKBENCH_PREFERENCES,
   FOCUS_DURATIONS,
   SEARCH_ENGINES,
   THEMES,
@@ -13,8 +14,14 @@ import {
   normalizeBackgroundPreferences,
   normalizeSearchEngineId,
   normalizeSettings,
+  normalizeWorkbenchPreferences,
 } from '../src/preferences.js';
 import { MODULE_CATALOG } from '../src/module-catalog.js';
+import {
+  WORKBENCH_WIDGET_CATALOG,
+  getDefaultWorkbenchWidgetIds,
+  normalizeWorkbenchWidgetIds,
+} from '../src/workbench-catalog.js';
 
 test('账号级个性设置：规范化默认值、搜索/背景/模块顺序与非法值回退', () => {
   assert.deepEqual([...THEMES], ['light', 'dark']);
@@ -31,9 +38,15 @@ test('账号级个性设置：规范化默认值、搜索/背景/模块顺序与
     searchEngine: 'bing',
     background: { ...DEFAULT_BACKGROUND_PREFERENCES },
     modules: { enabled: ['home', 'today', 'calendar', 'tasks', 'notes'] },
+    workbench: {
+      widgets: [...DEFAULT_WORKBENCH_PREFERENCES.widgets],
+      collapsed: false,
+    },
   });
   assert.notEqual(defaults.background, DEFAULT_BACKGROUND_PREFERENCES);
   assert.notEqual(defaults.modules, normalizeSettings().modules);
+  assert.notEqual(defaults.workbench, normalizeSettings().workbench);
+  assert.notEqual(defaults.workbench.widgets, normalizeSettings().workbench.widgets);
 
   const custom = normalizeSettings({
     theme: 'dark',
@@ -41,6 +54,7 @@ test('账号级个性设置：规范化默认值、搜索/背景/模块顺序与
     searchEngine: 'google',
     background: { auto: false, light: 'KURO_e012a', dark: 'KURO_e101b2' },
     modules: { enabled: ['notes', 'missing', 'home', 'notes'] },
+    workbench: { widgets: ['data', 'missing', 'focus', 'data'], collapsed: true },
     unknown: 'drop-me',
   });
   assert.deepEqual(custom, {
@@ -49,6 +63,7 @@ test('账号级个性设置：规范化默认值、搜索/背景/模块顺序与
     searchEngine: 'google',
     background: { auto: false, light: 'KURO_e012a', dark: 'KURO_e101b2' },
     modules: { enabled: ['notes', 'home'] },
+    workbench: { widgets: ['data', 'focus'], collapsed: true },
   });
   assert.equal('unknown' in custom, false);
 
@@ -78,6 +93,28 @@ test('账号级个性设置：规范化默认值、搜索/背景/模块顺序与
     MODULE_CATALOG.every((module) => typeof module.id === 'string'),
     true
   );
+
+  assert.deepEqual(
+    WORKBENCH_WIDGET_CATALOG.map((widget) => widget.id),
+    ['focus', 'summary', 'upcoming', 'data']
+  );
+  assert.deepEqual(getDefaultWorkbenchWidgetIds(), ['focus', 'summary', 'upcoming', 'data']);
+  assert.deepEqual(normalizeWorkbenchWidgetIds(['data', 'focus', 'missing', 'data']), [
+    'data',
+    'focus',
+  ]);
+  assert.deepEqual(normalizeWorkbenchPreferences({ widgets: [] }), {
+    widgets: [],
+    collapsed: false,
+  });
+  assert.deepEqual(normalizeWorkbenchPreferences({ collapsed: 'yes' }), {
+    widgets: ['focus', 'summary', 'upcoming', 'data'],
+    collapsed: false,
+  });
+  assert.deepEqual(normalizeWorkbenchPreferences(null), {
+    widgets: ['focus', 'summary', 'upcoming', 'data'],
+    collapsed: false,
+  });
 });
 
 test('旧版本地偏好迁移：只合并存在的字段并保留当前账号设置', () => {
@@ -104,6 +141,10 @@ test('旧版本地偏好迁移：只合并存在的字段并保留当前账号�
     searchEngine: 'baidu',
     background: { auto: false, light: 'KURO_e012a', dark: 'KURO_e101b2' },
     modules: { enabled: ['tasks', 'home'] },
+    workbench: {
+      widgets: [...DEFAULT_WORKBENCH_PREFERENCES.widgets],
+      collapsed: false,
+    },
   });
   assert.equal(merged.changed, true);
 
@@ -115,6 +156,7 @@ test('旧版本地偏好迁移：只合并存在的字段并保留当前账号�
   assert.equal(onlyModules.settings.searchEngine, 'google');
   assert.deepEqual(onlyModules.settings.background, current.background);
   assert.deepEqual(onlyModules.settings.modules.enabled, ['calendar', 'home', 'today']);
+  assert.deepEqual(onlyModules.settings.workbench, current.workbench);
   assert.equal(onlyModules.changed, true);
 
   const invalid = mergeLegacyPreferences(current, {

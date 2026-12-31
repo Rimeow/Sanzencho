@@ -5,6 +5,10 @@
  */
 import { BACKGROUND_SETS, BACKGROUND_DEFAULTS } from './backgrounds.js';
 import { normalizeModulePreferences } from './module-preferences.js';
+import {
+  getDefaultWorkbenchWidgetIds,
+  normalizeWorkbenchWidgetIds,
+} from './workbench-catalog.js';
 
 export const THEMES = Object.freeze(['light', 'dark']);
 export const FOCUS_DURATIONS = Object.freeze([25, 45, 60]);
@@ -46,6 +50,11 @@ export const DEFAULT_BACKGROUND_PREFERENCES = Object.freeze({
   dark: BACKGROUND_DEFAULTS.dark,
 });
 
+export const DEFAULT_WORKBENCH_PREFERENCES = Object.freeze({
+  widgets: Object.freeze([...getDefaultWorkbenchWidgetIds()]),
+  collapsed: false,
+});
+
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -79,6 +88,20 @@ export function normalizeBackgroundPreferences(value) {
   return prefs;
 }
 
+/**
+ * 小工具栏偏好：widgets 为有序的已显示小工具 ID，显式空数组表示全部关闭并显示空状态；
+ * 缺少该字段或数据损坏时恢复全部默认小工具。collapsed 表示是否收起至边框。
+ */
+export function normalizeWorkbenchPreferences(value) {
+  const raw = isRecord(value) ? value : {};
+  return {
+    widgets: Array.isArray(raw.widgets)
+      ? normalizeWorkbenchWidgetIds(raw.widgets)
+      : getDefaultWorkbenchWidgetIds(),
+    collapsed: raw.collapsed === true,
+  };
+}
+
 export function normalizeSettings(value = {}) {
   const raw = isRecord(value) ? value : {};
   return {
@@ -89,6 +112,7 @@ export function normalizeSettings(value = {}) {
     searchEngine: normalizeSearchEngineId(raw.searchEngine),
     background: normalizeBackgroundPreferences(raw.background),
     modules: normalizeModulePreferences(raw.modules),
+    workbench: normalizeWorkbenchPreferences(raw.workbench),
   };
 }
 

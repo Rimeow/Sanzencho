@@ -11,7 +11,8 @@
 ## 功能一览
 
 - **模块栏自定义与模块权限**：左侧栏底部新增「编辑模块」按钮，打开「编辑模块栏」弹窗后可自由添加或移除内置模块。在弹窗中拖动已显示模块左侧的排序手柄，或聚焦手柄后按 ↑ / ↓ / Home / End，即可调整模块在左侧栏中的显示顺序；拖动时列表实时让位，松手后顺序立即同步到左侧栏并保存为账号个性设置（未登录时保存在本机）。已隐藏或未获授权的模块排在下方且不显示手柄，重新添加时追加到已启用顺序末尾。更改立即生效；移除模块只隐藏侧栏入口，不删除日程、待办、随记等数据，至少保留一个当前可用模块。当前模块被移除时会自动切换到其他可用模块。模块显隐与顺序随账号云端数据同步，换设备登录后保持一致。模块元数据统一登记在 `src/module-catalog.js`，未来新增模块可标记 `requiresApproval: true`：未登录时显示锁定说明，登录后可提交权限申请，等待管理员审核，授权通过后才能添加到侧栏；管理员天然拥有所有受限模块权限。
-- **账号级个性设置**：主题、专注时长、主页搜索引擎、氛围背景与模块顺序/显隐统一保存在账号状态的 `settings` 中，随云端同步并包含在 JSON 备份里。登录已有账号时，新设备选择合并数据会沿用账号已有的个性设置，而不是被本机默认值覆盖；登录后的修改会同步到云端，其他设备刷新或重新打开时自动应用。带基线的冲突合并在字段级别进行：只有一边修改的字段采用修改的一边，两边同时修改同一字段时采用云端。未登录时设置保存在本机，首次同步到空账号时可作为该账号的初始偏好。旧版本使用的独立本机偏好键会在升级后首次启动时自动迁入并清理。
+- **右侧小工具栏**：右侧栏新增「小工具栏」标题与收起按钮，每张工具卡片右上角都有独立关闭按钮，底部「添加小工具」面板列出当前未显示的小工具，支持点击、方向键、Home / End 与 Esc。关闭只隐藏卡片，不会删除数据或失去小工具状态，之后可从底部重新添加；全部关闭时显示空状态并保留添加入口。内置小工具包括专注计时、今日小结、即将到来与数据安全。桌面端点击收起后右侧栏缩为 56px 贴边标签，中间主区域自动扩展，切换主页等视图时仍保持收起；再次展开后宽度与卡片恢复。平板与手机端把工具卡片堆叠在主内容下方，收起栏位于固定底部导航之上避免遮挡。小工具显隐顺序与收起状态保存在账号设置 `settings.workbench` 中并随云端同步。
+- **账号级个性设置**：主题、专注时长、主页搜索引擎、氛围背景、模块顺序/显隐，以及右侧小工具栏的显隐顺序与收起状态，统一保存在账号状态的 `settings` 中，随云端同步并包含在 JSON 备份里。登录已有账号时，新设备选择合并数据会沿用账号已有的个性设置，而不是被本机默认值覆盖；登录后的修改会同步到云端，其他设备刷新或重新打开时自动应用。带基线的冲突合并在字段级别进行：只有一边修改的字段采用修改的一边，两边同时修改同一字段时采用云端。未登录时设置保存在本机，首次同步到空账号时可作为该账号的初始偏好。旧版本使用的独立本机偏好键会在升级后首次启动时自动迁入并清理。
 - **主页与网页搜索**：默认启动页为「主页」，左侧模块栏新增「主页」并置于「今日」之上。主页仅保留左侧导航，隐藏顶部栏与右侧工作台；中央展示横向排列的大型参禅町品牌组合（Logo 与文字块同一排，英文位于中文上方并水平居中，整体宽度约为中文的 80%）及下方搜索框；右上角提供亮暗模式切换和更换背景两个快捷按钮，与顶部栏按钮共用同一套主题、背景状态和弹窗。切换主题、手动选图或背景自动轮换时，旧背景通过独立固定图层以约 320ms 的透明度过渡淡出到新背景，快速连续切换会取消上一次计时；系统启用「减少动态效果」时跳过过渡。支持必应（默认）、百度、Google 三种搜索引擎，引擎选择器为自绘的磨砂下拉面板，含字母标记、域名与选中勾选，支持点击、方向键、Home / End、Enter / 空格和 Esc；空查询不跳转，搜索词经 URL 编码后在新标签页打开所选搜索引擎。引擎偏好保存在账号个性设置中并随云端同步（未登录时仅保存在本机）。主页可通过 `renderHomeView({ shortcuts })` 接收 `{ label, url, description? }` 列表，为后续常用网址等扩展预留位置（仅允许 http / https 链接）。
 - **今日**：按时段问候、醒目的大号日期、前一天 / 后一天 / 回到今天切换，以及可直达任意日期的下拉月历（支持年份 / 月份下拉快速跳转，以及“明天 / 一周后 / 下个月”快捷入口）；「下一项日程」高亮卡片显示标题、时间、地点与状态（进行中 / 还有 N 分钟 / 已结束），每分钟自动刷新；当日时间线按开始时间排序，带类别色条、时间、地点、备注和编辑 / 删除按钮，查看今天时会显示当前时间线；今日待办支持回车快速添加、勾选完成、优先级、逾期提示、编辑与删除。
 - **日历**：周一起始的 42 格月历，支持上个月 / 下个月 / 回到本月，选中日期后下方展示当天的日程与待办，并可直接新增日程；单元格最多显示 2 条日程与未完成待办数量，超出部分显示 `+N`；支持方向键、Home / End、PageUp / PageDown 键盘操作。
@@ -111,7 +112,7 @@ npm test
 - `tests/api-client.test.mjs`：验证共享错误码目录完整且状态映射唯一、统一错误响应采用目录状态码、浏览器 API 客户端集中封装 23 个认证 / 账号 / 模块权限接口的路径、方法、请求体、超时与 keepalive，401 仅在请求仍属于当前会话时触发认证失效回调，以及网络失败、超时和非 JSON 错误归一化。
 - `tests/home.test.mjs`：验证主页面向必应 / 百度 / Google 生成正确搜索地址、默认必应、空查询不跳转、查询内容不会被当作 URL 或额外参数注入；验证引擎偏好独立保存、未知值和存储异常安全回退到默认值。
 - `tests/modules.test.mjs`：验证模块注册表顺序、受限模块权限名与权限过滤、至少保留一个可用模块、模块偏好的默认值/损坏回退/持久化与顺序保留；验证 `reorderModules` 只重排已启用模块、隐藏或未授权模块保持在末尾且不会被启用或删除、重新启用追加到末尾；通过真实 HTTP 服务验证登录申请、重复申请幂等、普通用户不能查看审核队列、管理员通过/拒绝、授权后权限即时生效、被拒后可重新申请及管理员自动拥有受限模块权限。
-- `tests/preferences.test.mjs`：验证主题、专注时长、搜索引擎、背景偏好与模块顺序的默认值、非法值回退和顺序保留；验证旧版本地模块、背景、搜索引擎偏好迁入统一设置时只覆盖存在的字段，并保留当前账号的其他设置。
+- `tests/preferences.test.mjs`：验证主题、专注时长、搜索引擎、背景偏好、模块顺序与小工具栏偏好（顺序、显隐、收起）的默认值、非法值回退和顺序保留；验证旧版本地模块、背景、搜索引擎偏好迁入统一设置时只覆盖存在的字段，并保留当前账号的其他设置。
 
 测试基于 Node 内置 `node:test` 与 `node:assert/strict`，当前完整套件为 **100 项测试**（45 项核心 / 持久化测试 + 10 项账号数据合并测试 + 26 项账号 API 集成测试 + 7 项数据库迁移测试 + 4 项 API 契约与客户端测试 + 2 项主页搜索测试 + 4 项模块与权限测试 + 2 项账号个性设置测试）。纯逻辑测试不需要浏览器；账号 API 与模块权限测试在临时数据库上启动临时端口的测试服务，邮件场景使用注入的假 SMTP 通道，不会向真实收件人发信；迁移测试使用临时文件或内存数据库，均不接触真实的 `data/sanzencho.db`。
 
@@ -164,11 +165,13 @@ sanzencho-workbench/
 │   ├── account-storage.js # 账号同步元数据、归属与基线的本地存储
 │   ├── account-view.js   # 账号 DOM 基础工具、头像绘制与时间格式化
 │   ├── account.js        # 登录注册界面流程、账号中心、头像裁切、会话恢复与同步状态机
-│   ├── preferences.js    # 账号级个性设置：默认值、规范化、迁移与搜索/背景/模块配置
+│   ├── preferences.js    # 账号级个性设置：默认值、规范化、迁移与搜索/背景/模块/小工具栏配置
 │   ├── home.js           # 主页：大型品牌标识、网页搜索、引擎选择与常用网址扩展位
 │   ├── module-catalog.js # 前后端共享模块注册表、权限名与可见模块计算
 │   ├── module-preferences.js # 模块启停/顺序纯规则、至少一个模块约束与旧本机存储兼容
 │   ├── module-manager.js # 模块栏编辑弹窗渲染、开关与权限申请状态
+│   ├── workbench-catalog.js # 右侧小工具栏注册表：名称、图标、说明与默认启用状态
+│   ├── workbench-manager.js # 右侧小工具栏：关闭按钮、显隐顺序、空状态、添加菜单与收起
 │   └── app.js            # 视图装配、界面渲染、事件绑定、专注计时器、导入导出流程
 ├── tests/
 │   ├── core.test.mjs     # 核心逻辑单元测试
@@ -194,6 +197,7 @@ sanzencho-workbench/
 ├── preview-account.png   # 账号中心（桌面端）预览
 ├── preview-account-mobile.png # 账号中心（移动端）预览
 ├── preview-modules.png   # 编辑模块栏弹窗（桌面端）预览
+├── preview-workbench.png # 右侧小工具栏（桌面端）预览
 ├── preview-notes.png     # 全部随记弹窗预览
 ├── preview-empty-states.png # 空状态贴纸预览
 └── README.md
@@ -215,7 +219,11 @@ sanzencho-workbench/
     "focusDuration": 25,
     "searchEngine": "bing",
     "background": { "auto": true, "light": "ZETC_e202a", "dark": "ZETC_e020a" },
-    "modules": { "enabled": ["notes", "home", "today", "calendar", "tasks"] }
+    "modules": { "enabled": ["notes", "home", "today", "calendar", "tasks"] },
+    "workbench": {
+      "widgets": ["focus", "summary", "upcoming", "data"],
+      "collapsed": false
+    }
   },
   "events": [
     {
@@ -251,6 +259,7 @@ sanzencho-workbench/
 - `searchEngine`：`bing`、`baidu` 或 `google`，默认 `bing`；非法值回退默认值。
 - `background`：`{ auto, light, dark }`，`auto` 为是否自动轮换，`light` / `dark` 为对应模式的背景 ID；未知 ID 回退该模式默认背景。自动轮换只更新本机展示进度，不频繁触发账号上传；手动选择背景或切换自动轮换开关会同步。
 - `modules.enabled`：有序数组，同时决定启用哪些模块以及它们在左侧栏和编辑弹窗中的顺序。读取时会去重并忽略未知模块 ID，但保留已有顺序，不回到注册表顺序；移除或新增模块只增删数组元素，不改变其他已启用模块的相对顺序，重新添加的模块追加到末尾。移除模块只隐藏入口，不会删除日程、待办、随记或专注数据。
+- `workbench`：`{ widgets, collapsed }`。`widgets` 是有序的小工具 ID 数组，决定右侧栏中显示哪些小工具以及顺序；显式空数组表示全部关闭并显示空状态，重新添加会追加到末尾。`collapsed` 为是否收起至边框。未知或重复的小工具 ID 会被忽略；缺少该字段或字段损坏时恢复全部默认小工具与展开状态。
 
 未登录时这些设置保存在本机，首次同步到空账号时可作为该账号的初始偏好。登录已有账号时，新设备选择合并数据会采用云端账号的个性化设置；带基线的冲突合并按字段三方合并，双方同时修改同一字段时采用云端。旧版本使用的 `sanzencho.modules.v1`、`sanzencho.background.v1`、`sanzencho.home.engine.v1` 会在升级后首次启动时自动迁入 `settings` 并清理，`sanzencho.preferences.migrated.v1` 标记用于防止旧标签页再次覆盖。由于设置位于主状态中，导入备份会采用备份里的设置，“清空所有数据”和“恢复示例数据”也会重置为默认个性设置（登录状态下随即同步到账号）。
 
@@ -303,6 +312,7 @@ sanzencho-workbench/
 - 服务层与路由：`server/auth.mjs`、`server/account.mjs` 只处理鉴权、校验、Cookie 和响应；注册与令牌时序、资料与密码事务、云同步冲突等规则集中在 `server/services/`。服务层不依赖 Express，可被后台任务、命令行或后续邮件队列复用。SQL 目前仍由服务层直接持有，尚未单独建立 Repository 或 ORM。
 - 账号前端：`src/account.js` 保留认证界面流程、账号中心和同步状态机；接口访问、同步元数据存储、DOM 基础工具已分别拆到 `api-client.js`、`account-storage.js`、`account-view.js`。`src/app.js` 提供 `getLocalState` / `replaceLocalState` / `flushLocalChanges` / `toast` 钩子并在 `persist()` 通知账号模块。每次异步同步与资料请求都会记录会话代号，退出/换账号后旧响应会被丢弃；拉取云端前后会先提交随记防抖写并检查本机编辑计数，若同步期间本机有修改就转为上传/冲突处理而不是覆盖；云端快照替换本机前会通过 `validateBackup` 重新校验、写入本地并重新渲染；所有账号界面元素通过 DOM API / `textContent` 构建。
 - 个性设置与模块系统：`src/preferences.js` 是账号级个性设置的纯数据层，负责主题、专注时长、搜索引擎、背景与模块顺序的默认值、规范化和旧偏好迁移；`src/app.js` 把 `state.settings` 作为唯一设置来源，主题/背景/搜索/模块修改后调用 `persist()` 通知账号模块同步。`src/module-catalog.js` 是模块元数据与权限名 `module:<id>` 的共享来源，`src/module-preferences.js` 提供 `setModuleEnabled`、`reorderModules` 等纯规则（`loadModulePreferences` / `saveModulePreferences` 仅保留用于旧数据兼容与独立测试）；`src/module-manager.js` 渲染编辑弹窗中的开关、权限状态和排序手柄，拖动/键盘排序通过 `onReorder` 回调交给 `src/app.js` 保存并刷新导航；`src/app.js` 的 `VIEW_RENDERERS` 负责把模块 ID 映射到实际页面渲染函数，并向 `renderHomeView` 传入账号的搜索引擎与变更回调。新增模块时在注册表增加条目并在 `VIEW_RENDERERS` 注册渲染器；若设置 `requiresApproval: true`（建议同时 `defaultEnabled: false`），前端会自动显示授权/申请流程，`server/services/module-access-service.mjs` 会将其识别为受限模块。用户接口为 `GET /api/modules/access`、`POST /api/modules/:moduleId/access-request`；管理员接口为 `GET /api/admin/module-access/requests?status=pending|approved|rejected|all` 与 `POST /api/admin/module-access/requests/:id/approve|reject`。未来受限模块的业务接口必须调用 `moduleAccessService.hasPermission(userId, moduleId)` 做服务端强制校验，不能只依赖前端隐藏入口。
+- 右侧小工具栏系统：`src/workbench-catalog.js` 是未来新增小工具的唯一元数据入口（ID、名称、图标、说明、默认是否启用）；`src/workbench-manager.js` 负责为带 `data-workbench-widget="<id>"` 的 `.wb-card` 注入关闭按钮、按 `settings.workbench.widgets` 控制显隐顺序、渲染底部添加菜单与空状态；`src/app.js` 的 `applyWorkbenchPreferences()` 把显隐/收起状态应用到 DOM，并通过 `state.settings.workbench` 的 `persist()` 同步到账号。新增小工具时：在 `workbench-catalog.js` 登记条目，在 `index.html` 的 `#workbench-widgets` 内添加对应 `data-workbench-widget` 卡片并在 `app.js` 增加其数据更新逻辑（如需要），关闭、添加、空状态、收起与账号同步会自动生效。
 - `index.html` 内联了一份 SVG 图标雪碧图（`<symbol>` + `<use>`），无任何外部图片、字体或脚本请求。
 - 布局：桌面端为带 14px 外边距的悬浮三栏（左侧导航 232px、中间主区域弹性、右侧工作台 312px），侧栏与右栏为 24px 圆角半透明面板，顶栏为 18px 圆角磨砂卡片；窄屏时左侧导航变为带外边距的悬浮圆角底部导航，右侧工作台依次堆叠到主内容下方；在 390px 宽度下无横向滚动。
 - 可访问性：语义化标签与 `aria-label`、`aria-pressed`、`aria-current`、`role="progressbar"`、`role="status"` 等属性；原生 `<dialog>` 的焦点约束；可见的 `:focus-visible` 样式；`prefers-reduced-motion` 下降低动画效果。

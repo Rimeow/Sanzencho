@@ -85,6 +85,14 @@ import {
   renderModuleManager,
   setModuleManagerStatus,
 } from './module-manager.js';
+import {
+  WORKBENCH_WIDGET_CATALOG,
+  getWorkbenchWidgetById,
+} from './workbench-catalog.js';
+import {
+  renderWorkbenchTools,
+  setWorkbenchAddMenuOpen as setWorkbenchAddMenuVisibility,
+} from './workbench-manager.js';
 import { createApiClient } from './api-client.js';
 
 /* ------------------------------------------------------------------ */
@@ -171,6 +179,7 @@ const moduleApi = createApiClient({ timeoutMs: 15_000 });
 let moduleAccessState = { permissions: [], modules: [] };
 let moduleAccessUserId = null;
 let moduleBusyId = null;
+let workbenchAddMenuOpen = false;
 
 let knownToday = todayStr(new Date());
 const initialYearMonth = getYearMonth(knownToday);
@@ -967,6 +976,7 @@ function applyAccountState(nextState) {
   updateWorkbench();
   syncNav();
   renderModuleEditor();
+  applyWorkbenchPreferences();
 }
 
 function getVisibleModulesNow() {
@@ -3788,6 +3798,142 @@ function updateWorkbench() {
 }
 
 /* ------------------------------------------------------------------ */
+/* 右侧小工具栏自定义：关闭、添加、收起与账号同步                         */
+/* ------------------------------------------------------------------ */
+
+/** 应用小工具栏显隐顺序与收起状态；设置保存在 state.settings.workbench。 */
+function applyWorkbenchPreferences() {
+  const root = $('#workbench');
+  if (!root) return;
+  const collapsed = state.settings.workbench.collapsed === true;
+  renderWorkbenchTools(root, {
+    widgetIds: state.settings.workbench.widgets,
+    collapsed,
+  });
+  const app = $('#app');
+  if (app) app.classList.toggle('is-workbench-collapsed', collapsed);
+  if (collapsed) {
+    workbenchAddMenuOpen = false;
+    setWorkbenchAddMenuVisibility(root, false);
+  }
+}
+
+function setWorkbenchAddMenuOpen(open, options = {}) {
+  const root = $('#workbench');
+  if (!root) return;
+  const canOpen = Boolean(open) && !state.settings.workbench.collapsed;
+  workbenchAddMenuOpen = setWorkbenchAddMenuVisibility(root, canOpen, options);
+}
+
+function addWorkbenchWidget(widgetId) {
+  const widget = getWorkbenchWidgetById(widgetId, WORKBENCH_WIDGET_CATALOG);
+  if (!widget) return;
+  const current = state.settings.workbench.widgets;
+  if (current.includes(widgetId)) return;
+  state.settings.workbench = {
+    ...state.settings.workbench,
+    widgets: [...current, widgetId],
+  };
+  persist();
+  setWorkbenchAddMenuOpen(false);
+  applyWorkbenchPreferences();
+  const card = document.querySelector(`[data-workbench-widget="${widgetId}"]`);
+  if (card && typeof card.scrollIntoView === 'function') {
+    card.scrollIntoView({ block: 'nearest' });
+  }
+  const control = card ? card.querySelector('.wb-widget-close') : null;
+  if (control) control.focus({ preventScroll: true });
+  else $('#workbench-add')?.focus({ preventScroll: true });
+  toast(`已添加“${widget.label}”小工具。`, 'success');
+}
+
+function closeWorkbenchWidget(widgetId) {
+  const widget = getWorkbenchWidgetById(widgetId, WORKBENCH_WIDGET_CATALOG);
+  if (!widget) return;
+  const current = state.settings.workbench.widgets;
+  if (!current.includes(widgetId)) return;
+  state.settings.workbench = {
+    ...state.settings.workbench,
+    widgets: current.filter((id) => id !== widgetId),
+  };
+  persist();
+  applyWorkbenchPreferences();
+  const addButton = $('#workbench-add');
+  if (addButton) addButton.focus({ preventScroll: true });
+  toast(`已关闭“${widget.label}”小工具，可在底部“添加小工具”中重新添加。`, 'info');
+}
+
+function toggleWorkbenchCollapsed() {
+  const nextCollapsed = !state.settings.workbench.collapsed;
+  setWorkbenchAddMenuOpen(false);
+  state.settings.workbench = {
+    ...state.settings.workbench,
+    collapsed: nextCollapsed,
+  };
+  persist();
+  applyWorkbenchPreferences();
+  const target = nextCollapsed ? $('#workbench-expand') : $('#workbench-collapse');
+  if (target) target.focus({ preventScroll: true });
+  toast(
+    nextCollapsed ? '小工具栏已收起至边框，点击右侧标签可展开。' : '已展开小工具栏。',
+    'info'
+  );
+}
+
+function handleWorkbenchClick(event) {
+  const target = event.target instanceof Element ? event.target : null;
+  if (!target) return;
+  const remove = target.closest('[data-workbench-remove]');
+  if (remove) {
+    closeWorkbenchWidget(remove.dataset.workbenchRemove);
+    return;
+  }
+  const add = target.closest('[data-workbench-add]');
+  if (add) {
+    addWorkbenchWidget(add.dataset.workbenchAdd);
+    return;
+  }
+  if (target.closest('#workbench-add')) {
+    setWorkbenchAddMenuOpen(!workbenchAddMenuOpen, { focus: !workbenchAddMenuOpen });
+    return;
+  }
+  if (target.closest('#workbench-collapse') || target.closest('#workbench-expand')) {
+    toggleWorkbenchCollapsed();
+    return;
+  }
+  if (workbenchAddMenuOpen) setWorkbenchAddMenuOpen(false);
+}
+
+function handleWorkbenchAddMenuKeydown(event) {
+  const menu = event.currentTarget;
+  if (!(menu instanceof Element)) return;
+  const items = Array.from(menu.querySelectorAll('[data-workbench-add]'));
+  if (items.length === 0) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    setWorkbenchAddMenuOpen(false, { returnFocus: true });
+    return;
+  }
+  const currentIndex = items.indexOf(document.activeElement);
+  let nextIndex = -1;
+  if (event.key === 'ArrowDown') nextIndex = (Math.max(currentIndex, -1) + 1) % items.length;
+  else if (event.key === 'ArrowUp') {
+    nextIndex = (Math.max(currentIndex, 0) - 1 + items.length) % items.length;
+  } else if (event.key === 'Home') nextIndex = 0;
+  else if (event.key === 'End') nextIndex = items.length - 1;
+  if (nextIndex < 0) return;
+  event.preventDefault();
+  items[nextIndex].focus({ preventScroll: true });
+}
+
+function handleWorkbenchOutsidePointerDown(event) {
+  if (!workbenchAddMenuOpen) return;
+  const target = event.target instanceof Element ? event.target : null;
+  if (target && target.closest('.workbench-foot')) return;
+  setWorkbenchAddMenuOpen(false);
+}
+
+/* ------------------------------------------------------------------ */
 /* 模块栏自定义、模块权限与编辑弹窗                                     */
 /* ------------------------------------------------------------------ */
 
@@ -4286,6 +4432,7 @@ function afterStateReplaced() {
   renderCurrentView();
   updateWorkbench();
   renderModuleEditor();
+  applyWorkbenchPreferences();
   lastMinuteKey = `${knownToday}|${new Date().getHours() * 60 + new Date().getMinutes()}`;
 }
 
@@ -4350,6 +4497,11 @@ function handleGlobalKeydown(event) {
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
   if (event.isComposing) return;
   if (event.key === 'Escape') {
+    if (workbenchAddMenuOpen) {
+      setWorkbenchAddMenuOpen(false, { returnFocus: true });
+      event.preventDefault();
+      return;
+    }
     const openPopover = $('.date-jump-popover:not([hidden])');
     if (openPopover) {
       const toggle = openPopover.closest('.date-jump')?.querySelector('.date-jump-toggle');
@@ -4375,6 +4527,11 @@ function handleGlobalKeydown(event) {
 }
 
 function bindStaticEvents() {
+  const workbench = $('#workbench');
+  workbench?.addEventListener('click', handleWorkbenchClick);
+  $('#workbench-add-menu')?.addEventListener('keydown', handleWorkbenchAddMenuKeydown);
+  document.addEventListener('pointerdown', handleWorkbenchOutsidePointerDown);
+
   $('#module-nav')?.addEventListener('click', (event) => {
     const button = event.target instanceof Element ? event.target.closest('.nav-item[data-view]') : null;
     if (button) navigate(button.dataset.view);
@@ -4465,6 +4622,7 @@ function bindStaticEvents() {
 
 function init() {
   bindStaticEvents();
+  applyWorkbenchPreferences();
   applyTheme();
   startBackgroundRotation();
   renderModuleNav();
