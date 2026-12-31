@@ -56,6 +56,8 @@
 
   --focus-ring: #2f5d4f;
   --focus-soft: rgba(47, 93, 79, 0.18);
+  --home-search-glow: rgba(47, 93, 79, 0.18);
+  --home-search-glow-soft: rgba(47, 93, 79, 0.10);
 
   --cat-work: #3c6c5c;
   --cat-study: #4b6d88;
@@ -169,6 +171,8 @@ html[data-theme="dark"] {
 
   --focus-ring: #9bceb8;
   --focus-soft: rgba(143, 196, 172, 0.22);
+  --home-search-glow: rgba(143, 196, 172, 0.32);
+  --home-search-glow-soft: rgba(143, 196, 172, 0.16);
 
   --cat-work: #7fb8a3;
   --cat-study: #8fb3cf;
@@ -7789,13 +7793,14 @@ dialog.modal--sync-choice {
   box-shadow: var(--glass-shadow);
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
-  transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: box-shadow 0.12s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .home-search-shell:focus-within {
   border-color: var(--bg-panel-border);
   background: var(--bg-panel-topbar);
-  box-shadow: 0 0 26px 4px var(--focus-soft), var(--glass-shadow);
+  box-shadow: 0 0 12px 1px var(--home-search-glow-soft),
+    0 0 28px 5px var(--home-search-glow), var(--glass-shadow);
 }
 
 .home-search-icon {
