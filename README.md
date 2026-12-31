@@ -10,7 +10,7 @@
 
 ## 功能一览
 
-- **模块栏自定义与模块权限**：左侧栏底部新增「编辑模块」按钮，打开「编辑模块栏」弹窗后可自由添加或移除内置模块。更改立即生效并仅保存在本机；移除模块只隐藏侧栏入口，不删除日程、待办、随记等数据，至少保留一个当前可用模块。当前模块被移除时会自动切换到其他可用模块。模块元数据统一登记在 `src/module-catalog.js`，未来新增模块可标记 `requiresApproval: true`：未登录时显示锁定说明，登录后可提交权限申请，等待管理员审核，授权通过后才能添加到侧栏；管理员天然拥有所有受限模块权限。
+- **模块栏自定义与模块权限**：左侧栏底部新增「编辑模块」按钮，打开「编辑模块栏」弹窗后可自由添加或移除内置模块。在弹窗中拖动已显示模块左侧的排序手柄，或聚焦手柄后按 ↑ / ↓ / Home / End，即可调整模块在左侧栏中的显示顺序；拖动时列表实时让位，松手后顺序立即同步到左侧栏并保存在本机。已隐藏或未获授权的模块排在下方且不显示手柄，重新添加时追加到已启用顺序末尾。更改立即生效并仅保存在本机；移除模块只隐藏侧栏入口，不删除日程、待办、随记等数据，至少保留一个当前可用模块。当前模块被移除时会自动切换到其他可用模块。模块元数据统一登记在 `src/module-catalog.js`，未来新增模块可标记 `requiresApproval: true`：未登录时显示锁定说明，登录后可提交权限申请，等待管理员审核，授权通过后才能添加到侧栏；管理员天然拥有所有受限模块权限。
 - **主页与网页搜索**：默认启动页为「主页」，左侧模块栏新增「主页」并置于「今日」之上。主页仅保留左侧导航，隐藏顶部栏与右侧工作台；中央展示横向排列的大型参禅町品牌组合（Logo 与文字块同一排，英文位于中文上方并水平居中，整体宽度约为中文的 80%）及下方搜索框；右上角提供亮暗模式切换和更换背景两个快捷按钮，与顶部栏按钮共用同一套主题、背景状态和弹窗。切换主题、手动选图或背景自动轮换时，旧背景通过独立固定图层以约 320ms 的透明度过渡淡出到新背景，快速连续切换会取消上一次计时；系统启用「减少动态效果」时跳过过渡。支持必应（默认）、百度、Google 三种搜索引擎，引擎选择器为自绘的磨砂下拉面板，含字母标记、域名与选中勾选，支持点击、方向键、Home / End、Enter / 空格和 Esc；空查询不跳转，搜索词经 URL 编码后在新标签页打开所选搜索引擎，引擎偏好独立保存在浏览器中。主页可通过 `renderHomeView({ shortcuts })` 接收 `{ label, url, description? }` 列表，为后续常用网址等扩展预留位置（仅允许 http / https 链接）。
 - **今日**：按时段问候、醒目的大号日期、前一天 / 后一天 / 回到今天切换，以及可直达任意日期的下拉月历（支持年份 / 月份下拉快速跳转，以及“明天 / 一周后 / 下个月”快捷入口）；「下一项日程」高亮卡片显示标题、时间、地点与状态（进行中 / 还有 N 分钟 / 已结束），每分钟自动刷新；当日时间线按开始时间排序，带类别色条、时间、地点、备注和编辑 / 删除按钮，查看今天时会显示当前时间线；今日待办支持回车快速添加、勾选完成、优先级、逾期提示、编辑与删除。
 - **日历**：周一起始的 42 格月历，支持上个月 / 下个月 / 回到本月，选中日期后下方展示当天的日程与待办，并可直接新增日程；单元格最多显示 2 条日程与未完成待办数量，超出部分显示 `+N`；支持方向键、Home / End、PageUp / PageDown 键盘操作。
@@ -109,9 +109,9 @@ npm test
 - `tests/migrations.test.mjs`：由真实 SQLite 文件或内存连接验证全新数据库迁移到最新版本 2、已有数据库无损采用基线并继续应用模块权限迁移、重复启动幂等、多个迁移按编号执行、失败迁移整体回滚、CRLF / LF 校验和一致、已应用迁移被篡改时拒绝启动、数据库版本高于代码时拒绝启动、非法文件名和跳号拒绝执行。
 - `tests/api-client.test.mjs`：验证共享错误码目录完整且状态映射唯一、统一错误响应采用目录状态码、浏览器 API 客户端集中封装 23 个认证 / 账号 / 模块权限接口的路径、方法、请求体、超时与 keepalive，401 仅在请求仍属于当前会话时触发认证失效回调，以及网络失败、超时和非 JSON 错误归一化。
 - `tests/home.test.mjs`：验证主页面向必应 / 百度 / Google 生成正确搜索地址、默认必应、空查询不跳转、查询内容不会被当作 URL 或额外参数注入；验证引擎偏好独立保存、未知值和存储异常安全回退到默认值。
-- `tests/modules.test.mjs`：验证模块注册表顺序、受限模块权限名与权限过滤、至少保留一个可用模块、模块偏好的默认值/损坏回退/持久化；通过真实 HTTP 服务验证登录申请、重复申请幂等、普通用户不能查看审核队列、管理员通过/拒绝、授权后权限即时生效、被拒后可重新申请及管理员自动拥有受限模块权限。
+- `tests/modules.test.mjs`：验证模块注册表顺序、受限模块权限名与权限过滤、至少保留一个可用模块、模块偏好的默认值/损坏回退/持久化与顺序保留；验证 `reorderModules` 只重排已启用模块、隐藏或未授权模块保持在末尾且不会被启用或删除、重新启用追加到末尾；通过真实 HTTP 服务验证登录申请、重复申请幂等、普通用户不能查看审核队列、管理员通过/拒绝、授权后权限即时生效、被拒后可重新申请及管理员自动拥有受限模块权限。
 
-测试基于 Node 内置 `node:test` 与 `node:assert/strict`，当前完整套件为 **95 项测试**（45 项核心 / 持久化测试 + 8 项账号数据合并测试 + 26 项账号 API 集成测试 + 7 项数据库迁移测试 + 4 项 API 契约与客户端测试 + 2 项主页搜索测试 + 3 项模块与权限测试）。纯逻辑测试不需要浏览器；账号 API 与模块权限测试在临时数据库上启动临时端口的测试服务，邮件场景使用注入的假 SMTP 通道，不会向真实收件人发信；迁移测试使用临时文件或内存数据库，均不接触真实的 `data/sanzencho.db`。
+测试基于 Node 内置 `node:test` 与 `node:assert/strict`，当前完整套件为 **96 项测试**（45 项核心 / 持久化测试 + 8 项账号数据合并测试 + 26 项账号 API 集成测试 + 7 项数据库迁移测试 + 4 项 API 契约与客户端测试 + 2 项主页搜索测试 + 4 项模块与权限测试）。纯逻辑测试不需要浏览器；账号 API 与模块权限测试在临时数据库上启动临时端口的测试服务，邮件场景使用注入的假 SMTP 通道，不会向真实收件人发信；迁移测试使用临时文件或内存数据库，均不接触真实的 `data/sanzencho.db`。
 
 ---
 
@@ -238,7 +238,7 @@ sanzencho-workbench/
 
 主页搜索引擎偏好单独保存在 `sanzencho.home.engine.v1` 键下，取值为 `bing`、`baidu` 或 `google`，默认 `bing`；非法值或存储不可用时回退到必应。该偏好不会影响日程数据或备份。
 
-侧边栏模块偏好单独保存在 `sanzencho.modules.v1` 键下，结构为 `{ "enabled": ["home", "today", ...] }`。该偏好仅保存当前浏览器可见入口，不随备份或云同步上传，也不会删除任何业务数据；模块被移除后数据仍保留，重新添加即可继续查看。
+侧边栏模块偏好单独保存在 `sanzencho.modules.v1` 键下，结构为 `{ "enabled": ["notes", "home", ...] }`。`enabled` 是有序数组，同时决定启用哪些模块以及它们左侧栏和编辑弹窗中的顺序；保存/读取时会去重并忽略未知模块 ID，但保留已有顺序，不回到注册表顺序。移除或新增模块只增删数组元素，不改变其他已启用模块的相对顺序，重新添加的模块追加到末尾。该偏好仅保存当前浏览器可见入口，不随备份或云同步上传，也不会删除任何业务数据；模块被移除后数据仍保留，重新添加即可继续查看。
 
 账号同步元数据保存在 `sanzencho.account.v1` 键下：`{ "userId": "...", "version": 6, "lastSyncAt": "...", "dirty": false }`。`sanzencho.account.owner.v1` 记录当前本机数据属于哪个账号，`sanzencho.account.base.v1` 保存最近一次成功同步的快照，作为三方合并的共同基线；它们与本地数据一样只保存在当前浏览器，可通过清空数据或注销后清理。登录凭证不在 `localStorage` 中保存：浏览器只持有服务端设置的 HttpOnly 会话 Cookie（`sanzencho_sid`），长期令牌与哈希只存在服务端会话表中。
 
@@ -288,7 +288,7 @@ sanzencho-workbench/
 - API 契约与客户端：`src/api-errors.js` 是错误码与 HTTP 状态映射的唯一来源；服务端统一使用 `sendApiError`，服务层抛出的 `ServiceError` 在应用级错误处理中映射为同一响应结构。浏览器通过 `src/api-client.js` 调用接口，并使用同一份 `API_ERROR_CODES` 判断错误；页面不再直接拼接接口路径或自行解析 HTTP 错误。该方案覆盖错误与请求边界，目前尚未生成 OpenAPI 或 TypeScript 类型。
 - 服务层与路由：`server/auth.mjs`、`server/account.mjs` 只处理鉴权、校验、Cookie 和响应；注册与令牌时序、资料与密码事务、云同步冲突等规则集中在 `server/services/`。服务层不依赖 Express，可被后台任务、命令行或后续邮件队列复用。SQL 目前仍由服务层直接持有，尚未单独建立 Repository 或 ORM。
 - 账号前端：`src/account.js` 保留认证界面流程、账号中心和同步状态机；接口访问、同步元数据存储、DOM 基础工具已分别拆到 `api-client.js`、`account-storage.js`、`account-view.js`。`src/app.js` 提供 `getLocalState` / `replaceLocalState` / `flushLocalChanges` / `toast` 钩子并在 `persist()` 通知账号模块。每次异步同步与资料请求都会记录会话代号，退出/换账号后旧响应会被丢弃；拉取云端前后会先提交随记防抖写并检查本机编辑计数，若同步期间本机有修改就转为上传/冲突处理而不是覆盖；云端快照替换本机前会通过 `validateBackup` 重新校验、写入本地并重新渲染；所有账号界面元素通过 DOM API / `textContent` 构建。
-- 模块系统：`src/module-catalog.js` 是模块元数据与权限名 `module:<id>` 的共享来源，`src/module-preferences.js` 只保存本机可见入口，`src/module-manager.js` 渲染编辑弹窗中的开关和权限状态；`src/app.js` 的 `VIEW_RENDERERS` 负责把模块 ID 映射到实际页面渲染函数。新增模块时在注册表增加条目并在 `VIEW_RENDERERS` 注册渲染器；若设置 `requiresApproval: true`（建议同时 `defaultEnabled: false`），前端会自动显示授权/申请流程，`server/services/module-access-service.mjs` 会将其识别为受限模块。用户接口为 `GET /api/modules/access`、`POST /api/modules/:moduleId/access-request`；管理员接口为 `GET /api/admin/module-access/requests?status=pending|approved|rejected|all` 与 `POST /api/admin/module-access/requests/:id/approve|reject`。未来受限模块的业务接口必须调用 `moduleAccessService.hasPermission(userId, moduleId)` 做服务端强制校验，不能只依赖前端隐藏入口。
+- 模块系统：`src/module-catalog.js` 是模块元数据与权限名 `module:<id>` 的共享来源，`src/module-preferences.js` 只保存本机可见入口及其有序顺序，并提供 `setModuleEnabled` 与 `reorderModules`；`src/module-manager.js` 渲染编辑弹窗中的开关、权限状态和排序手柄，拖动/键盘排序通过 `onReorder` 回调交给 `src/app.js` 保存并刷新导航；`src/app.js` 的 `VIEW_RENDERERS` 负责把模块 ID 映射到实际页面渲染函数。新增模块时在注册表增加条目并在 `VIEW_RENDERERS` 注册渲染器；若设置 `requiresApproval: true`（建议同时 `defaultEnabled: false`），前端会自动显示授权/申请流程，`server/services/module-access-service.mjs` 会将其识别为受限模块。用户接口为 `GET /api/modules/access`、`POST /api/modules/:moduleId/access-request`；管理员接口为 `GET /api/admin/module-access/requests?status=pending|approved|rejected|all` 与 `POST /api/admin/module-access/requests/:id/approve|reject`。未来受限模块的业务接口必须调用 `moduleAccessService.hasPermission(userId, moduleId)` 做服务端强制校验，不能只依赖前端隐藏入口。
 - `index.html` 内联了一份 SVG 图标雪碧图（`<symbol>` + `<use>`），无任何外部图片、字体或脚本请求。
 - 布局：桌面端为带 14px 外边距的悬浮三栏（左侧导航 232px、中间主区域弹性、右侧工作台 312px），侧栏与右栏为 24px 圆角半透明面板，顶栏为 18px 圆角磨砂卡片；窄屏时左侧导航变为带外边距的悬浮圆角底部导航，右侧工作台依次堆叠到主内容下方；在 390px 宽度下无横向滚动。
 - 可访问性：语义化标签与 `aria-label`、`aria-pressed`、`aria-current`、`role="progressbar"`、`role="status"` 等属性；原生 `<dialog>` 的焦点约束；可见的 `:focus-visible` 样式；`prefers-reduced-motion` 下降低动画效果。

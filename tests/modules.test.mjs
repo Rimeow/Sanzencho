@@ -19,6 +19,7 @@ import {
   MODULE_PREFERENCES_KEY,
   loadModulePreferences,
   normalizeModulePreferences,
+  reorderModules,
   saveModulePreferences,
   setModuleEnabled,
 } from '../src/module-preferences.js';
@@ -43,12 +44,17 @@ test('模块注册表：内置模块顺序、受限模块权限名、启停过�
   assert.equal(isModulePermitted(RESTRICTED_MODULE, [], TEST_CATALOG), false);
   assert.equal(isModulePermitted(RESTRICTED_MODULE, ['module:insights'], TEST_CATALOG), true);
 
-  assert.deepEqual(normalizeModuleIds(['notes', 'missing', 'home', 'notes'], TEST_CATALOG), ['home', 'notes']);
+  assert.deepEqual(normalizeModuleIds(['notes', 'missing', 'home', 'notes'], TEST_CATALOG), ['notes', 'home']);
   assert.deepEqual(getVisibleModules(['home', 'notes'], [], TEST_CATALOG), [
     getModuleById('home', TEST_CATALOG),
     getModuleById('notes', TEST_CATALOG),
   ]);
   assert.deepEqual(getVisibleModules(['home', 'notes'], [], TEST_CATALOG).map((module) => module.id), ['home', 'notes']);
+  assert.deepEqual(
+    getVisibleModules(['notes', 'home'], [], TEST_CATALOG).map((module) => module.id),
+    ['notes', 'home'],
+    '可见模块应保留已保存的顺序，而不是回到注册表顺序'
+  );
 
   // 已启用列表只剩下没有权限的受限模块时，回退到默认可用模块。
   assert.deepEqual(getVisibleModules(['insights'], [], TEST_CATALOG).map((module) => module.id), [
@@ -76,8 +82,8 @@ test('模块偏好：默认全部内置模块，存储损坏回退，禁止通�
   assert.deepEqual(loadModulePreferences(storage).enabled, defaults.enabled);
 
   const saved = saveModulePreferences({ enabled: ['notes', 'missing', 'home'] }, storage);
-  assert.deepEqual(saved.enabled, ['home', 'notes']);
-  assert.deepEqual(loadModulePreferences(storage).enabled, ['home', 'notes']);
+  assert.deepEqual(saved.enabled, ['notes', 'home']);
+  assert.deepEqual(loadModulePreferences(storage).enabled, ['notes', 'home']);
   assert.equal(JSON.parse(memory.get(MODULE_PREFERENCES_KEY)).enabled.length, 2);
 
   memory.set(MODULE_PREFERENCES_KEY, '{broken');
@@ -90,6 +96,47 @@ test('模块偏好：默认全部内置模块，存储损坏回退，禁止通�
   assert.deepEqual(setModuleEnabled({ enabled: ['home', 'today'] }, 'home', false).enabled, ['today']);
   assert.deepEqual(setModuleEnabled({ enabled: ['home', 'today'] }, 'unknown', true).enabled, ['home', 'today']);
   assert.deepEqual(setModuleEnabled({ enabled: ['home'] }, 'notes', true).enabled, ['home', 'notes']);
+});
+
+test('模块排序：重排已启用模块保留其余相对顺序，不启用、不删除，新启用模块追加到末尾', () => {
+  const all = ['home', 'today', 'calendar', 'tasks', 'notes'];
+  assert.deepEqual(
+    reorderModules({ enabled: all }, ['calendar', 'home']).enabled,
+    ['calendar', 'home', 'today', 'tasks', 'notes'],
+    '指定的模块按给定顺序排在前面，未指定的已启用模块保持相对顺序'
+  );
+  assert.deepEqual(
+    reorderModules({ enabled: all }, ['tasks', 'missing', 'tasks', 'home']).enabled,
+    ['tasks', 'home', 'today', 'calendar', 'notes'],
+    '未知模块与重复 ID 被忽略，不会产生重复项'
+  );
+  assert.deepEqual(
+    reorderModules({ enabled: ['home', 'today'] }, ['home']).enabled,
+    ['home', 'today'],
+    '只提交部分顺序时不会删除其他已启用模块'
+  );
+  assert.deepEqual(
+    reorderModules({ enabled: ['home', 'notes'] }, ['insights', 'notes', 'home'], TEST_CATALOG).enabled,
+    ['notes', 'home'],
+    '排序不会启用原本隐藏或没有权限的模块'
+  );
+  assert.deepEqual(
+    reorderModules({ enabled: ['home', 'insights', 'today'] }, ['today', 'home'], TEST_CATALOG).enabled,
+    ['today', 'home', 'insights'],
+    '未出现在排序请求中的模块（如权限失效的模块）保留在末尾'
+  );
+  assert.deepEqual(reorderModules({ enabled: all }, []).enabled, all);
+
+  assert.deepEqual(
+    setModuleEnabled({ enabled: ['notes', 'home'] }, 'today', true).enabled,
+    ['notes', 'home', 'today'],
+    '重新启用的模块追加到已有顺序末尾'
+  );
+  assert.deepEqual(
+    setModuleEnabled({ enabled: ['notes', 'home', 'today'] }, 'home', false).enabled,
+    ['notes', 'today'],
+    '禁用模块不改变其余模块的顺序'
+  );
 });
 
 function createClient(baseUrl) {

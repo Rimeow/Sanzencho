@@ -75,6 +75,7 @@ import {
 } from './module-catalog.js';
 import {
   loadModulePreferences,
+  reorderModules,
   saveModulePreferences,
   setModuleEnabled,
 } from './module-preferences.js';
@@ -3746,6 +3747,7 @@ function renderModuleEditor() {
     accessModules: moduleAccessState.modules,
     authenticated: Boolean(account?.getCurrentUser()),
     busyModuleId: moduleBusyId,
+    onReorder: reorderModuleItems,
   });
 }
 
@@ -3848,6 +3850,28 @@ function toggleModule(moduleId) {
   );
   const control = document.querySelector(`[data-module-toggle="${moduleId}"]`);
   if (control) control.focus({ preventScroll: true });
+}
+
+/** 保存拖动或键盘调整后的顺序，并立即同步左侧导航。 */
+function reorderModuleItems(nextOrder, movedModuleId) {
+  const previous = modulePreferences.enabled;
+  const next = reorderModules(modulePreferences, nextOrder, MODULE_CATALOG);
+  if (
+    next.enabled.length === previous.length &&
+    next.enabled.every((id, index) => id === previous[index])
+  ) {
+    return;
+  }
+  modulePreferences = saveModulePreferences(next);
+  applyModuleUiChange();
+  const module = getModuleById(movedModuleId, MODULE_CATALOG);
+  setModuleManagerStatus(
+    $('#modules-status'),
+    `已调整“${module ? module.label : '模块'}”的顺序。`,
+    'success'
+  );
+  const handle = document.querySelector(`[data-module-drag-handle="${movedModuleId}"]`);
+  if (handle) handle.focus({ preventScroll: true });
 }
 
 async function requestModuleAccess(moduleId) {

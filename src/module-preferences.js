@@ -59,3 +59,15 @@ export function setModuleEnabled(
   if (getVisibleModules(normalized, permissions, catalog).length === 0) return { enabled: current };
   return { enabled: normalized };
 }
+
+/**
+ * 只重排当前已启用模块中的指定子集；未出现在 orderedIds 中的模块（例如暂无权限的受限模块）
+ * 保持原有相对顺序排在后面，不会被启用或删除。
+ */
+export function reorderModules(preferences, orderedIds, catalog = MODULE_CATALOG) {
+  const current = normalizeModulePreferences(preferences, catalog).enabled;
+  const requested = normalizeModuleIds(orderedIds, catalog).filter((id) => current.includes(id));
+  const remaining = current.filter((id) => !requested.includes(id));
+  const enabled = [...requested, ...remaining];
+  return { enabled: enabled.length > 0 ? enabled : current };
+}

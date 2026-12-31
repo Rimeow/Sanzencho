@@ -7732,6 +7732,77 @@ dialog.modal--modules {
   box-shadow: var(--shadow-sm);
 }
 
+.module-drag-handle {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+  transition: background 0.18s ease, color 0.18s ease, opacity 0.18s ease;
+}
+
+.module-drag-handle:hover {
+  background: var(--paper-tint);
+  color: var(--ink-soft);
+}
+
+.module-drag-handle:active {
+  cursor: grabbing;
+}
+
+.module-drag-handle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  color: var(--accent-ink);
+}
+
+.module-drag-handle:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.module-drag-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.module-drag-spacer {
+  display: block;
+  flex: none;
+  width: 24px;
+  height: 36px;
+}
+
+.module-row.is-enabled .module-drag-handle {
+  color: var(--ink-soft);
+}
+
+.module-row.is-dragging {
+  position: relative;
+  z-index: 2;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: var(--shadow-md);
+}
+
+.module-row.is-dragging .module-drag-handle {
+  cursor: grabbing;
+  background: var(--paper);
+  color: var(--accent-ink);
+}
+
+.modules-list.is-sorting {
+  cursor: grabbing;
+  user-select: none;
+}
+
 .module-row-icon {
   display: grid;
   place-items: center;
@@ -7926,7 +7997,7 @@ dialog.modal--modules {
 
   .module-row-copy {
     flex: 1;
-    min-width: calc(100% - 52px);
+    min-width: calc(100% - 84px);
   }
 
   .module-row-action {

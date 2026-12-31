@@ -70,10 +70,17 @@ export function isModulePermitted(moduleOrId, permissions = [], catalog = MODULE
   return permission === null || toPermissionSet(permissions).has(permission);
 }
 
-/** 按注册表顺序去重并过滤未知/未来已移除的模块 ID。 */
+/** 去重并过滤未知/未来已移除的模块 ID，保留调用方给定的顺序。 */
 export function normalizeModuleIds(ids, catalog = MODULE_CATALOG) {
-  const wanted = new Set(Array.isArray(ids) ? ids : []);
-  return catalog.filter((module) => wanted.has(module.id)).map((module) => module.id);
+  const known = new Set(catalog.map((module) => module.id));
+  const seen = new Set();
+  const result = [];
+  for (const id of Array.isArray(ids) ? ids : []) {
+    if (typeof id !== 'string' || !known.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+  }
+  return result;
 }
 
 export function getDefaultModuleIds(catalog = MODULE_CATALOG) {
@@ -89,9 +96,11 @@ export function getDefaultModuleIds(catalog = MODULE_CATALOG) {
  * 若保存的偏好与权限组合后无任何可用模块，则回退到默认可用的核心模块，避免导航被清空。
  */
 export function getVisibleModules(enabledIds, permissions = [], catalog = MODULE_CATALOG) {
-  const enabled = new Set(normalizeModuleIds(enabledIds, catalog));
+  const byId = new Map(catalog.map((module) => [module.id, module]));
+  const visible = normalizeModuleIds(enabledIds, catalog)
+    .map((id) => byId.get(id))
+    .filter((module) => isModulePermitted(module, permissions, catalog));
   const permitted = catalog.filter((module) => isModulePermitted(module, permissions, catalog));
-  const visible = permitted.filter((module) => enabled.has(module.id));
   if (visible.length > 0) return visible;
   const fallback = permitted.filter((module) => module.defaultEnabled !== false);
   if (fallback.length > 0) return fallback;
