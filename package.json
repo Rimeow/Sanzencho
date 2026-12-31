@@ -6,8 +6,10 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test tests/core.test.mjs tests/store.test.mjs tests/account-core.test.mjs tests/account.api.test.mjs tests/migrations.test.mjs tests/api-client.test.mjs tests/home.test.mjs tests/modules.test.mjs tests/preferences.test.mjs tests/admin.test.mjs",
-    "db:migrate": "node scripts/migrate.mjs"
+    "test": "node --test tests/core.test.mjs tests/store.test.mjs tests/account-core.test.mjs tests/account.api.test.mjs tests/migrations.test.mjs tests/api-client.test.mjs tests/home.test.mjs tests/modules.test.mjs tests/preferences.test.mjs tests/admin.test.mjs tests/bootstrap.test.mjs tests/backup.test.mjs",
+    "db:migrate": "node scripts/migrate.mjs",
+    "db:backup": "node scripts/backup.mjs",
+    "admin:bootstrap": "node scripts/bootstrap-admin.mjs"
   },
   "engines": {
     "node": ">=22"

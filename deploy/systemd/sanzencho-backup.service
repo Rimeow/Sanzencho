@@ -1,0 +1,25 @@
+[Unit]
+Description=Sanzencho SQLite online backup
+Documentation=https://github.com/Rimeow/Sanzencho
+After=network.target
+
+[Service]
+Type=oneshot
+User=sanzencho
+Group=sanzencho
+WorkingDirectory=/opt/sanzencho/current
+EnvironmentFile=/etc/sanzencho/sanzencho.env
+ExecStart=/usr/bin/node /opt/sanzencho/current/scripts/backup.mjs --label daily
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+# 备份脚本只读打开数据库；允许数据目录是为了 SQLite 在 WAL 模式下读取或恢复 -shm 边车文件。
+ReadWritePaths=/var/lib/sanzencho /var/backups/sanzencho
+UMask=0077

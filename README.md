@@ -80,15 +80,16 @@ http://127.0.0.1:5173/
 
 默认未配置 SMTP 时不会真的发送邮件：验证与重置链接会输出到服务端控制台，并写入非生产环境 SQLite 的 `email_outbox`。页面与 API 响应都不会返回原始令牌，请复制服务端终端中的链接到浏览器完成邮箱验证或重置密码。若本地自动化联调确实需要读取发件箱，可在非生产环境显式设置 `DEV_MAILBOX=true`，并只在服务绑定的本机回环地址（`127.0.0.1` / `::1`）上访问 `GET /api/dev/outbox`；默认关闭，生产环境即使设置也强制关闭。不要把 `DEV_MAILBOX=true` 暴露到反向代理或公网。
 
-正式部署时，复制 `.env.example` 为 `.env` 并按需配置：
+生产部署请直接使用 [DEPLOYMENT.md](DEPLOYMENT.md) 与 `deploy/env/production.env.example`，其中包含空库初始化、systemd、Caddy、备份和回滚的完整步骤。下面的环境变量在本地与生产均适用；本地使用时复制 `.env.example` 为 `.env` 并按需配置：
 
 - `NODE_ENV=production`：启用 Secure Cookie，关闭开发令牌与开发发件箱；必须在反向代理/负载均衡层启用 HTTPS。
 - `DEV_MAILBOX=true`（仅开发/联调，默认 false）：显式开启回环限定的开发发件箱读取接口；生产环境始终关闭。
 - `APP_BASE_URL=https://你的域名`：用于生成验证/重置邮件中的链接；反向代理后的来源校验使用 `APP_ORIGIN`（可逗号分隔多个来源）。
 - `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM`：配置真实邮件发送。`NODE_ENV=production` 时缺少 `SMTP_HOST` 会直接拒绝启动，不会回退到开发发件箱，也不会静默创建“收不到验证邮件”的可用服务。
 - `DATA_DIR` / `DATABASE_PATH`：SQLite 数据目录与文件位置（默认 `data/sanzencho.db`）。
+- `BACKUP_DIR`（可选）：`npm run db:backup` 的输出目录，默认 `<DATA_DIR>/backups`；生产模板设置为 `/var/backups/sanzencho`。
 - `TRUST_PROXY=1`：部署在 Nginx / Caddy 后时设置，左右限流与真实 IP 识别需要。
-- 账号数据目录默认已被 `.gitignore` 忽略；请定期备份 `data/sanzencho.db`（停写或使用 SQLite 在线备份方式），并将 `.env` 排除在版本控制之外。
+- 账号数据目录默认已被 `.gitignore` 忽略；请定期用 `npm run db:backup`（服务运行时也可执行）或生产备份定时器备份，并将 `.env` 排除在版本控制之外。
 
 邮件发送失败时不会谎报成功：不涉及账号枚举的认证接口会返回可重试的 `503 EMAIL_DELIVERY_FAILED` 和 `Retry-After`；注册失败响应会明确提示“账号已保存但验证邮件暂未发送”，前端直接切到验证视图保留“重新发送验证邮件”入口。重发验证或找回密码时，新邮件实际发送成功后才使旧链接失效；发送失败不会作废此前已送达、仍在有效期内的链接。为保持接口不泄露账号是否存在，重发验证与忘记密码对不存在或已验证的邮箱仍返回 `202` 且不会调用 SMTP。
 
@@ -115,8 +116,10 @@ npm test
 - `tests/modules.test.mjs`：验证模块注册表顺序、受限模块权限名与权限过滤、至少保留一个可用模块、模块偏好的默认值/损坏回退/持久化与顺序保留；验证 `reorderModules` 只重排已启用模块、隐藏或未授权模块保持在末尾且不会被启用或删除、重新启用追加到末尾；通过真实 HTTP 服务验证登录申请、重复申请幂等、普通用户不能查看审核队列、管理员通过/拒绝、授权后权限即时生效、被拒后可重新申请及管理员自动拥有受限模块权限。
 - `tests/preferences.test.mjs`：验证主题、专注时长、搜索引擎、背景偏好、模块顺序与小工具栏偏好（顺序、显隐、收起）的默认值、非法值回退和顺序保留；验证旧版本地模块、背景、搜索引擎偏好迁入统一设置时只覆盖存在的字段，并保留当前账号的其他设置。
 - `tests/admin.test.mjs`：通过真实 HTTP 服务验证管理员角色目录、用户总览不含密码字段、普通用户访问边界；验证管理员/超级管理员对账号角色、启停与活跃会话撤销、受限模块授权与待审核申请联动、审计日志记录、不能管理自己或越级管理管理员、至少保留一个可用超级管理员等规则。
+- `tests/bootstrap.test.mjs`：验证首个超级管理员初始化只允许空库；创建已标记邮箱验证的 `super_admin`、scrypt 哈希与 `bootstrap.super_admin` 审计记录；验证重复初始化、非空库、弱密码、非交互缺少 `--password-stdin` 与明文密码参数都会被拒绝；验证 CLI 创建后可通过真实 HTTP 登录并访问管理工具。
+- `tests/backup.test.mjs`：验证在服务保持数据库连接且数据位于 WAL 时，在线备份仍包含最新已提交数据；验证备份独立可读、完整性/外键/结构版本检查、连续备份不覆盖、非法标签与缺失数据库不会生成伪备份。
 
-测试基于 Node 内置 `node:test` 与 `node:assert/strict`，当前完整套件为 **102 项测试**（45 项核心 / 持久化测试 + 10 项账号数据合并测试 + 26 项账号 API 集成测试 + 7 项数据库迁移测试 + 4 项 API 契约与客户端测试 + 2 项主页搜索测试 + 4 项模块与权限测试 + 2 项账号个性设置测试 + 2 项管理员工具测试）。纯逻辑测试不需要浏览器；账号 API、模块权限与管理员工具测试在临时数据库上启动临时端口的测试服务，邮件场景使用注入的假 SMTP 通道，不会向真实收件人发信；迁移测试使用临时文件或内存数据库，均不接触真实的 `data/sanzencho.db`。
+测试基于 Node 内置 `node:test` 与 `node:assert/strict`，当前完整套件为 **109 项测试**（45 项核心 / 持久化测试 + 10 项账号数据合并测试 + 26 项账号 API 集成测试 + 7 项数据库迁移测试 + 4 项 API 契约与客户端测试 + 2 项主页搜索测试 + 4 项模块与权限测试 + 2 项账号个性设置测试 + 2 项管理员工具测试 + 4 项超级管理员初始化测试 + 3 项在线备份测试）。纯逻辑测试不需要浏览器；账号 API、模块权限、管理员工具与初始化命令测试在临时数据库上启动临时端口的测试服务，邮件场景使用注入的假 SMTP 通道，不会向真实收件人发信；迁移、初始化与备份测试使用临时文件或临时数据库，均不接触真实的 `data/sanzencho.db`。
 
 ---
 
@@ -124,14 +127,25 @@ npm test
 
 ```text
 sanzencho-workbench/
-├── package.json          # 项目元信息、依赖与 start / test / db:migrate 脚本（"type": "module"）
+├── package.json          # 项目元信息、依赖与 start / test / db:migrate / db:backup / admin:bootstrap 脚本
 ├── package-lock.json     # 锁定依赖版本
 ├── .npmrc                # 使用 better-sqlite3 预编译二进制，跳过安装脚本
 ├── .env.example          # 服务端配置示例（端口、SMTP、生产环境、代理等）
 ├── .gitignore            # 忽略 node_modules、data、.env 与日志
+├── DEPLOYMENT.md         # 首次生产部署、更新、回滚、备份与监控指南
 ├── server.mjs            # Express 服务入口：静态资源 + 账号 / 同步 API
 ├── scripts/
-│   └── migrate.mjs       # 显式执行数据库迁移后退出，供部署和维护使用
+│   ├── migrate.mjs       # 显式执行数据库迁移后退出，供部署和维护使用
+│   ├── backup.mjs        # 在线备份 SQLite 并校验完整性、外键与结构版本
+│   └── bootstrap-admin.mjs # 空库首次创建超级管理员（隐藏输入或标准输入密码）
+├── deploy/
+│   ├── caddy/Caddyfile   # Caddy HTTPS 反向代理示例
+│   ├── env/production.env.example # 生产环境变量模板
+│   ├── scripts/deploy.sh # 备份、迁移、切换 release、健康检查与失败回退
+│   └── systemd/
+│       ├── sanzencho.service        # Node 服务单元与进程沙箱
+│       ├── sanzencho-backup.service # 在线备份单元
+│       └── sanzencho-backup.timer   # 每日备份定时器
 ├── server/
 │   ├── app.mjs           # 应用装配、安全头、Origin 校验、静态资源
 │   ├── auth.mjs          # 认证路由：输入校验、Cookie、HTTP 响应；会话中间件
@@ -156,7 +170,8 @@ sanzencho-workbench/
 │       ├── account-service.mjs  # 资料、头像、密码、会话、同步、导出与注销
 │       ├── module-access-service.mjs # 模块权限、申请、审核与 hasPermission 校验
 │       ├── admin-service.mjs    # 用户总览、角色/状态/模块权限管理与审计查询
-│       └── admin-audit.mjs      # 管理员操作审计写入
+│       ├── admin-audit.mjs      # 管理员操作审计写入
+│       └── bootstrap-service.mjs # 首个超级管理员初始化与空库保护
 ├── index.html            # 单页应用外壳、内联 SVG 图标雪碧图、各原生 dialog 与账号弹窗
 ├── legal.html            # 用户协议与隐私政策基础文本
 ├── styles.css            # 设计令牌、布局、组件、账号界面、响应式与深色主题
@@ -191,7 +206,9 @@ sanzencho-workbench/
 │   ├── home.test.mjs         # 主页搜索地址与引擎偏好测试
 │   ├── modules.test.mjs      # 模块注册表、偏好与权限审批流程测试
 │   ├── preferences.test.mjs  # 账号级个性设置规范化与旧偏好迁移测试
-│   └── admin.test.mjs        # 管理员角色/用户/权限/审计集成测试
+│   ├── admin.test.mjs        # 管理员角色/用户/权限/审计集成测试
+│   ├── bootstrap.test.mjs    # 超级管理员初始化服务、CLI 与安全边界测试
+│   └── backup.test.mjs       # WAL 在线备份、完整性与拒绝非法输入测试
 ├── resource/
 │   ├── BG/
 │   │   ├── Bright/       # 亮色模式背景原图（11 张）
@@ -297,6 +314,7 @@ sanzencho-workbench/
 - **启动自动迁移**：`openDatabase` 在设置外键、WAL 和超时后调用 `runMigrations`。新数据库从版本 0 依次执行全部迁移；已有数据库只执行尚未登记的版本。迁移失败时当前迁移整体回滚、连接关闭、服务停止启动，避免新代码使用旧结构。
 - **基线**：`0001_initial.sql` 对应采用迁移机制时的当前结构，保留幂等 `IF NOT EXISTS` 语句。已有的 `data/sanzencho.db` 没有 `schema_migrations` 时，首次启动会执行该基线并登记为版本 1，原有账号、头像和云数据保留。基线一旦应用于真实数据库，不再修改。
 - **显式迁移**：在项目目录执行 `npm run db:migrate`，复用同一配置读取和 `openDatabase`，完成迁移后打印当前结构版本并退出。迁移会自动执行，因此部署时既可先运行该命令再启动服务，也可在备份后直接启动新版本。`db:migrate` 不支持 `:memory:` 数据库。
+- **首次初始化超级管理员**：生产空库执行 `sudo -u sanzencho ... /opt/sanzencho/current/scripts/bootstrap-admin.mjs --email <邮箱>`（或在项目目录 `npm run admin:bootstrap -- --email <邮箱>`）。命令只接受没有任何用户的数据库，隐藏输入或从标准输入读取密码，不接受明文密码参数；直接创建已验证的 `super_admin` 并写入 `bootstrap.super_admin` 审计记录。不得用本地测试库或临时 SQL 代替。完整生产命令见 [DEPLOYMENT.md](DEPLOYMENT.md)。
 - **新增结构变更**：新增 `server/migrations/0002_xxx.sql` 等文件，版本必须从 1 开始连续编号。运行器先校验所有已应用文件的名称和 SHA-256 校验和，再逐个执行待应用迁移；每个迁移的 SQL 与 `schema_migrations` 记录处于同一事务。文件内不要写 `BEGIN` / `COMMIT` 或切换外键 PRAGMA，事务由运行器统一管理。
 - **只向前迁移**：不提供自动向下迁移脚本。执行中失败由事务回滚；若已成功升级但新应用版本有问题，应先停止服务，再恢复部署前的数据库备份和旧版本代码。迁移不是备份，生产升级前仍应使用 SQLite 在线备份并验证可恢复。
 - **校验和保护**：已应用迁移的文件名或内容被修改时，启动和 `db:migrate` 都会失败；数据库版本高于当前程序支持的版本时也会拒绝打开。校验和按 LF 换行计算，Windows 与 Linux 检出的 CRLF / LF 差异不会造成误报。
@@ -308,6 +326,7 @@ sanzencho-workbench/
 - **恢复示例数据**：用一份全新的、相对当天生成的示例数据覆盖当前内容，需要确认。
 - **清空所有数据**：删除全部日程、待办、随记与专注记录，并把主题与专注时长恢复默认，需要确认。
 - **本地数据损坏**：如果 `sanzencho.v1` 中是无法解析的 JSON 或结构不合法的数据，启动时会自动回退为示例数据并在存储中修复，同时用 Toast 告知用户。
+- **服务器端数据库备份**：`npm run db:backup -- --label manual` 使用 better-sqlite3 在线备份 API 读取 SQLite（包含 WAL 中已提交的数据），生成权限受限且不覆盖已有文件的副本，并校验完整性、外键与迁移结构版本。生产使用每日 systemd timer 与部署前备份，保留策略、异地副本、恢复演练与监控见 [DEPLOYMENT.md](DEPLOYMENT.md)。
 
 > 未登录时，数据只存在当前浏览器、当前站点地址下；更换浏览器、清理站点数据或使用无痕窗口都看不到原来的数据。登录后云端会有副本，但本机仍保留一份缓存；建议同时定期使用「导出备份」或账号中心导出功能。
 

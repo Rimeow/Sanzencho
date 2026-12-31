@@ -79,6 +79,7 @@ export const ADMIN_CAPABILITY_LABELS = Object.freeze(
   Object.fromEntries(ADMIN_CAPABILITIES.map((capability) => [capability.id, capability.label]))
 );
 export const ADMIN_AUDIT_ACTION_LABELS = Object.freeze({
+  'bootstrap.super_admin': '初始化超级管理员',
   'user.role.update': '调整账号角色',
   'user.status.disable': '禁用账号',
   'user.status.enable': '启用账号',

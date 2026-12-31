@@ -1,0 +1,34 @@
+[Unit]
+Description=Sanzencho personal workbench
+Documentation=https://github.com/Rimeow/Sanzencho
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sanzencho
+Group=sanzencho
+WorkingDirectory=/opt/sanzencho/current
+EnvironmentFile=/etc/sanzencho/sanzencho.env
+ExecStart=/usr/bin/node server.mjs
+
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+KillSignal=SIGTERM
+
+# 进程加固：代码与系统目录只读，仅 SQLite 数据目录可写。
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/var/lib/sanzencho
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

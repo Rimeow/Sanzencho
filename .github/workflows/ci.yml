@@ -35,5 +35,8 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Validate deployment script syntax
+        run: bash -n deploy/scripts/deploy.sh
+
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
