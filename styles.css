@@ -7793,9 +7793,9 @@ dialog.modal--sync-choice {
 }
 
 .home-search-shell:focus-within {
-  border-color: var(--accent);
-  background: var(--glass-paper);
-  box-shadow: 0 0 0 4px var(--focus-soft), var(--glass-shadow);
+  border-color: var(--bg-panel-border);
+  background: var(--bg-panel-topbar);
+  box-shadow: 0 0 26px 4px var(--focus-soft), var(--glass-shadow);
 }
 
 .home-search-icon {
@@ -7817,8 +7817,13 @@ dialog.modal--sync-choice {
   letter-spacing: 0.01em;
 }
 
+.home-search-input:focus,
 .home-search-input:focus-visible {
+  border: 0;
   outline: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
 }
 
 .home-search-input::placeholder {
