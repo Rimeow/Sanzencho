@@ -1,6 +1,6 @@
-# 将 sanzencho.example.com 替换为实际域名后再安装到 /etc/caddy/Caddyfile。
-# Caddy 会自动签发并续期 HTTPS 证书，并把 HTTP 跳转到 HTTPS。
-sanzencho.example.com {
+# sanzencho.com 的生产反向代理配置。
+# 安装到 /etc/caddy/Caddyfile；Caddy 会自动签发并续期 HTTPS 证书，并把 HTTP 跳转到 HTTPS。
+sanzencho.com {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:5173
 }

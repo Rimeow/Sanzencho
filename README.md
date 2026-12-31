@@ -80,7 +80,7 @@ http://127.0.0.1:5173/
 
 默认未配置 SMTP 时不会真的发送邮件：验证与重置链接会输出到服务端控制台，并写入非生产环境 SQLite 的 `email_outbox`。页面与 API 响应都不会返回原始令牌，请复制服务端终端中的链接到浏览器完成邮箱验证或重置密码。若本地自动化联调确实需要读取发件箱，可在非生产环境显式设置 `DEV_MAILBOX=true`，并只在服务绑定的本机回环地址（`127.0.0.1` / `::1`）上访问 `GET /api/dev/outbox`；默认关闭，生产环境即使设置也强制关闭。不要把 `DEV_MAILBOX=true` 暴露到反向代理或公网。
 
-生产部署请直接使用 [DEPLOYMENT.md](DEPLOYMENT.md) 与 `deploy/env/production.env.example`，其中包含空库初始化、systemd、Caddy、备份和回滚的完整步骤。下面的环境变量在本地与生产均适用；本地使用时复制 `.env.example` 为 `.env` 并按需配置：
+生产部署请直接使用 [DEPLOYMENT.md](DEPLOYMENT.md) 与 `deploy/env/production.env.example`；当前指南按 `sanzencho.com` 的阿里云 ECS（Alibaba Cloud Linux 3、Caddy、阿里云邮件推送 SMTP 465）编写，包含空库初始化、systemd、Caddy、备份和回滚的完整步骤。下面的环境变量在本地与生产均适用；本地使用时复制 `.env.example` 为 `.env` 并按需配置：
 
 - `NODE_ENV=production`：启用 Secure Cookie，关闭开发令牌与开发发件箱；必须在反向代理/负载均衡层启用 HTTPS。
 - `DEV_MAILBOX=true`（仅开发/联调，默认 false）：显式开启回环限定的开发发件箱读取接口；生产环境始终关闭。

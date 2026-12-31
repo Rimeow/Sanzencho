@@ -1,6 +1,29 @@
 # 参禅町 Sanzencho · 生产部署指南
 
-本指南把项目部署为**单台 Linux 服务器、单 Node.js 实例、SQLite 数据库、Caddy HTTPS 反向代理**的生产服务，适用于小规模、受控用户或私人使用。
+本指南把项目部署为**单台阿里云 ECS、单 Node.js 实例、SQLite 数据库、Caddy HTTPS 反向代理**的生产服务，适用于小规模、受控用户或私人使用。
+
+当前指南按以下目标实例编写：
+
+| 项目 | 值 |
+| --- | --- |
+| 云服务器 | 阿里云 ECS |
+| 操作系统 | Alibaba Cloud Linux 3（RHEL 8 / CentOS 8 兼容，使用 `dnf`、`systemd`、`firewalld`） |
+| 地域 | 中国内地（成都） |
+| 公网 IPv4 | `47.108.228.238` |
+| 站点域名 | `sanzencho.com` |
+| HTTPS 地址 | `https://sanzencho.com` |
+| 域名 A 记录 | `sanzencho.com` → `47.108.228.238`（已核对，部署前再次确认） |
+| SMTP 服务 | 阿里云邮件推送（DirectMail），`smtpdm.aliyun.com:465` |
+| SMTP 加密 | `SMTP_SECURE=true`（465 端口 SSL/TLS 直连） |
+| SMTP 登录账号 | `no-reply@sanzencho.com` |
+| 发件人 | `参禅町 Sanzencho <no-reply@sanzencho.com>` |
+
+说明：
+
+- 站点只使用不带 `www` 的 `sanzencho.com`。以后如需 `www.sanzencho.com`，要另行添加 DNS 记录、Caddy 站点配置和跳转规则。
+- **SMTP 密码不写入仓库、文档或模板。** 首次部署时只为服务器 `/etc/sanzencho/sanzencho.env` 的 `SMTP_PASS` 填写真实密码，并保持该文件为 `root:sanzencho`、权限 `640`。
+- 该 ECS 位于中国内地。通过域名对外提供网站服务前，必须确认 `sanzencho.com` 已完成 **ICP 备案**并接入阿里云；未完成备案时，80 / 443 上的公网访问可能被拦截。备案不影响先在 ECS 内完成本机部署和健康检查。
+- 如果以后更换 ECS 或公网 IP，必须同步更新域名 A 记录，并在 Caddy 启动前确认新地址的 80 / 443 已放行。
 
 不适合直接作为多实例、高可用或大规模公网服务：SQLite 与当前账号/同步设计以单机单实例为前提。需要水平扩展时，应先迁移到 PostgreSQL / MySQL 并重新评估会话、限流、邮件队列与备份方案。
 
@@ -13,8 +36,8 @@
 | `deploy/systemd/sanzencho.service` | 运行 Node 服务、故障自动重启与 systemd 沙箱 |
 | `deploy/systemd/sanzencho-backup.service` | 执行一次 SQLite 在线备份并校验 |
 | `deploy/systemd/sanzencho-backup.timer` | 每日 03:30（系统时区）自动备份，错过可补跑 |
-| `deploy/caddy/Caddyfile` | Caddy 自动 HTTPS 与反向代理示例 |
-| `deploy/env/production.env.example` | 生产环境变量模板 |
+| `deploy/caddy/Caddyfile` | `sanzencho.com` 的 Caddy 自动 HTTPS 与反向代理配置 |
+| `deploy/env/production.env.example` | 已按 `sanzencho.com` 与阿里云邮件推送预填的生产环境模板 |
 | `deploy/scripts/deploy.sh` | 后续版本发布：拉取标签、备份、迁移、切换、健康检查 |
 | `scripts/bootstrap-admin.mjs` | 空数据库首次创建超级管理员 |
 | `scripts/backup.mjs` | 基于 better-sqlite3 在线备份 API 的备份工具 |
@@ -35,29 +58,63 @@
 
 ## 一、首次部署前准备
 
-### 1. 外部条件
+### 1. 域名、备案与邮件准备
 
-在服务器上开始之前，先准备好：
+1. **确认域名解析**：`sanzencho.com` 的 A 记录当前已指向 `47.108.228.238`。在服务器上复核：
 
-- 一个 Linux VPS，推荐 Ubuntu 24.04 LTS 或 Debian 稳定版，至少 1–2 核、1–2 GB 内存。
-- 一个域名，A / AAAA 记录指向 VPS。云安全组与系统防火墙只开放 SSH、80、443。
-- 一个可用的 SMTP 服务：服务器地址、端口、用户名、密码、已验证的发件地址；建议同时配置 SPF、DKIM、DMARC。
-- 一个真实的管理员邮箱，用来初始化超级管理员。该邮箱会直接标记为已验证，不发送初始化验证邮件。
-- 安装 Node.js 22（含 npm）、Git、curl、Caddy 2。Node.js 应安装在 `/usr/bin/node`，因为 systemd 单元使用该绝对路径；如路径不同，请修改单元中的 `ExecStart`。
+   ```bash
+   getent ahostsv4 sanzencho.com
+   ```
 
-安装方式参考各官方文档：[Node.js 22 LTS 与 npm](https://github.com/nodesource/distributions)（或 Node.js 官方发行包）以及 [Caddy 2 的 Debian / Ubuntu 安装说明](https://caddyserver.com/docs/install#debian-ubuntu-raspbian)。安装后确认：
+   输出应包含 `47.108.228.238`。不要保留指向旧服务器或占位地址的 AAAA 记录；没有 IPv6 时不要把 AAAA 指向 ECS。以后更换公网 IP 时，先更新 A 记录，再部署或重启 Caddy。
+
+2. **确认 ICP 备案**：该 ECS 位于中国内地（成都）。在通过 `sanzencho.com` 对外提供网站服务前，必须确认域名已完成 ICP 备案并接入阿里云。备案完成前，先完成本机部署与验收，不要把 80 / 443 公网访问当作可用上线。
+
+3. **配置阿里云邮件推送（DirectMail）**：
+   - 在邮件推送控制台确认发信域名 `sanzencho.com` 已验证，并按控制台给出的记录配置 SPF、DKIM；建议同时配置 DMARC。
+   - 确认发信地址 `no-reply@sanzencho.com` 可用，SMTP 登录账号与发件地址保持一致。
+   - 确认 ECS 可出网访问 `smtpdm.aliyun.com` 的 TCP 465 端口。
+   - 准备该账号的 SMTP 密码，只写入服务器上的 `/etc/sanzencho/sanzencho.env`。`SMTP_SECURE=true` 对应 465 端口的 SSL/TLS 直连。
+
+4. **准备管理员邮箱**：用一个真实、可长期管理的邮箱初始化超级管理员。该邮箱会直接标记为已验证，初始化命令不会向它发送验证邮件。
+
+### 2. 安装 Node.js 22 与 Caddy
+
+Alibaba Cloud Linux 3 使用 `dnf`。先安装基础工具，并通过 NodeSource 安装 Node.js 22、通过 Caddy 官方 COPR 仓库安装 Caddy 2：
 
 ```bash
-node --version   # 应显示 v22.x
+sudo dnf makecache
+sudo dnf update -y
+sudo dnf install -y git curl tar ca-certificates dnf-plugins-core
+
+# Node.js 22（NodeSource RPM 仓库）
+curl -fsSL https://rpm.nodesource.com/setup_22.x -o /tmp/nodesource_setup.sh
+sudo bash /tmp/nodesource_setup.sh
+sudo dnf install -y nodejs
+rm -f /tmp/nodesource_setup.sh
+
+# Caddy 2（Caddy 官方 COPR，面向 RHEL / CentOS 8 兼容系统）
+sudo dnf copr enable -y @caddy/caddy
+sudo dnf install -y caddy
+```
+
+安装后确认：
+
+```bash
+node --version          # 应显示 v22.x
 npm --version
+command -v node         # 应为 /usr/bin/node
 git --version
 curl --version
 caddy version
+rpm -q caddy
 ```
 
-> 上表中的发布脚本按 Ubuntu / Debian 环境编写，使用 `systemctl`、`runuser`、`mv -T` 与 `/usr/bin/node`。其他发行版需要对应调整。
+systemd 单元使用 `/usr/bin/node`；如果 `command -v node` 不是这个路径，请调整 `sanzencho.service` 与后续命令中的 Node 路径。
 
-### 2. 创建系统用户与目录
+> 如果 `dnf copr enable @caddy/caddy` 因该镜像的仓库映射而失败，可改用 Caddy [官方 Linux 静态二进制](https://caddyserver.com/docs/install#static-binaries) 安装到 `/usr/local/bin/caddy` 并按官方说明创建 `caddy` systemd 服务，或启用 EPEL 后安装其 `caddy` 包（版本可能较旧）。下方命令仍以 Caddy 已作为 `caddy` 服务安装为前提。参考 [NodeSource 安装说明](https://github.com/nodesource/distributions) 与 [Caddy 安装说明](https://caddyserver.com/docs/install#fedora-redhat-centos)。
+
+### 3. 创建系统用户与目录
 
 ```bash
 sudo useradd --system --user-group \
@@ -72,28 +129,65 @@ sudo install -d -o sanzencho -g sanzencho -m 700 /var/backups/sanzencho
 
 如果 `sanzencho` 用户已存在，`useradd` 报错可忽略，继续执行后面的目录命令。
 
-### 3. 防火墙
+### 4. 安全组、firewalld 与 SELinux
 
-确认当前 SSH 端口后再启用防火墙，避免把自己锁在服务器外：
+阿里云 **ECS 安全组**是第一层防火墙，必须先在控制台添加入方向规则：
+
+| 方向 | 协议 / 端口 | 授权对象 | 用途 |
+| --- | --- | --- | --- |
+| 入方向 | TCP 22 | 尽量限制为你的管理 IP | SSH 管理 |
+| 入方向 | TCP 80 | `0.0.0.0/0` | Caddy 申请 ACME 证书（HTTP-01）与 HTTP → HTTPS 跳转 |
+| 入方向 | TCP 443 | `0.0.0.0/0` | HTTPS 对外服务 |
+
+不要开放 5173（Node 只监听 `127.0.0.1`）。安全组的最小权限规则不能省略；如果只依赖安全组，务必确认没有多余的宽泛入方向规则。
+
+Alibaba Cloud Linux 3 的 `firewalld` 可能未运行。先检查：
 
 ```bash
-sudo ufw allow OpenSSH
-sudo ufw allow 80/tcp
-sudo ufw allow 443/tcp
-sudo ufw enable
-sudo ufw status
+sudo firewall-cmd --state
 ```
 
-不要放行 5173；它只监听 `127.0.0.1`。云厂商安全组也要做同样的限制。
+如果显示 `running`，持久放行 SSH、HTTP 与 HTTPS：
+
+```bash
+sudo firewall-cmd --permanent --add-service=ssh
+sudo firewall-cmd --permanent --add-service=http
+sudo firewall-cmd --permanent --add-service=https
+sudo firewall-cmd --reload
+sudo firewall-cmd --list-all
+```
+
+如果提示 `not running` 或 `command not found`，主机防火墙当前没有生效，安全组就是当前边界。建议在确认当前 SSH 端口已放行后启用它：
+
+```bash
+sudo dnf install -y firewalld
+sudo systemctl enable --now firewalld
+sudo firewall-cmd --permanent --add-service=ssh
+sudo firewall-cmd --permanent --add-service=http
+sudo firewall-cmd --permanent --add-service=https
+sudo firewall-cmd --reload
+sudo firewall-cmd --list-all
+```
+
+不要在未确认 SSH 规则前启用防火墙或更改默认区域，以免失去远程连接。
+
+查看 SELinux：
+
+```bash
+getenforce
+```
+
+本部署不要求关闭 SELinux。若为 `Enforcing` 且 Caddy 无法连接 `127.0.0.1:5173`，先查看 `sudo ausearch -m avc -ts recent` 与 `journalctl -u caddy`，再设置针对性的策略；不要直接把整台服务器切换为 Permissive。
 
 ## 二、获取首个 release
 
-下面的示例使用首个发布标签 `v1.0.0`。如果仓库最新标签不同，请替换命令与目录名。
+下面的示例使用包含本指南与目标环境模板的发布标签 `v1.0.1`。如果仓库最新标签不同，请替换变量中的标签。
 
 ```bash
-RELEASE="$(date -u +%Y%m%dT%H%M%SZ)-v1.0.0"
+RELEASE_TAG="v1.0.1"
+RELEASE="$(date -u +%Y%m%dT%H%M%SZ)-${RELEASE_TAG}"
 
-sudo git clone --depth 1 --branch v1.0.0 \
+sudo git clone --depth 1 --branch "$RELEASE_TAG" \
   https://github.com/Rimeow/Sanzencho.git \
   "/opt/sanzencho/releases/$RELEASE"
 
@@ -129,18 +223,27 @@ sudo install -m 644 -o root -g root \
   /opt/sanzencho/current/deploy/caddy/Caddyfile \
   /etc/caddy/Caddyfile
 sudo editor /etc/sanzencho/sanzencho.env
-sudo editor /etc/caddy/Caddyfile
+sudo chown root:sanzencho /etc/sanzencho/sanzencho.env
+sudo chmod 640 /etc/sanzencho/sanzencho.env
 ```
 
-必须把以下占位值替换为实际值：
+模板已经按这台实例预填以下值，安装后需要填写真实的 `SMTP_PASS` 并复核：
 
-- `APP_BASE_URL`、`APP_ORIGIN`：实际 `https://` 域名，通常不带末尾斜杠。
-- `SMTP_HOST`、`SMTP_PORT`、`SMTP_USER`、`SMTP_PASS`、`MAIL_FROM`：真实 SMTP 凭据。
-- Caddy 配置中的 `sanzencho.example.com`：实际域名。
-- 如果修改了 `PORT`，还必须同步修改 Caddy 配置中的 `reverse_proxy 127.0.0.1:5173`，并在发布时设置对应的 `SANZENCHO_HEALTH_URL`。
-- `MAIL_FROM` 如果包含空格，请保持引号；含 `#`、空格等字符的密码也应加引号。环境文件需同时兼容 systemd 与 Node 的 `--env-file` 解析。
+- `APP_BASE_URL=https://sanzencho.com`
+- `APP_ORIGIN=https://sanzencho.com`
+- `DATA_DIR=/var/lib/sanzencho`
+- `DATABASE_PATH=/var/lib/sanzencho/sanzencho.db`
+- `BACKUP_DIR=/var/backups/sanzencho`
+- `SMTP_HOST=smtpdm.aliyun.com`
+- `SMTP_PORT=465`
+- `SMTP_SECURE=true`
+- `SMTP_USER=no-reply@sanzencho.com`
+- `MAIL_FROM="参禅町 Sanzencho <no-reply@sanzencho.com>"`
+- `SMTP_PASS`：填写 `no-reply@sanzencho.com` 对应的阿里云邮件推送 SMTP 密码。该值只保存在服务器的环境文件中，不提交到 Git，也不写入 shell 历史或命令参数。如果密码包含 `#`、空格等字符，请用双引号包裹。
 
-生产环境保留：
+`/etc/caddy/Caddyfile` 已固定使用 `sanzencho.com` 并反代到 `127.0.0.1:5173`。只有当应用端口被修改时，才需要同步修改 `reverse_proxy` 并在发布时设置 `SANZENCHO_HEALTH_URL`。环境文件需要同时兼容 systemd 与 Node 的 `--env-file` 解析；编辑后已通过上面的 `chown` / `chmod` 恢复权限，可用 `sudo stat -c '%a %U:%G %n' /etc/sanzencho/sanzencho.env` 确认是 `640 root:sanzencho`。
+
+以下生产环境设置必须保留：
 
 - `NODE_ENV=production`
 - `HOST=127.0.0.1`
@@ -151,7 +254,14 @@ sudo editor /etc/caddy/Caddyfile
 - `AUTH_RATE_LIMIT_DISABLED=false`
 - `DEV_MAILBOX=false`
 
-生产环境缺少 `SMTP_HOST` 时，Node 服务会拒绝启动。不要把 SMTP 密码提交到 Git，也不要在命令行参数中传递。
+可以用不打印密码的方式核对关键项：
+
+```bash
+sudo grep -E '^(NODE_ENV|HOST|PORT|APP_BASE_URL|APP_ORIGIN|SMTP_HOST|SMTP_PORT|SMTP_SECURE|SMTP_USER|MAIL_FROM|TRUST_PROXY|AUTH_RATE_LIMIT_DISABLED|DEV_MAILBOX)=' \
+  /etc/sanzencho/sanzencho.env
+```
+
+生产环境缺少 `SMTP_HOST` 时，Node 服务会拒绝启动。不要把 `SMTP_PASS` 的值复制到文档、工单、提交记录或命令行参数中。
 
 ### 2. 安装 systemd 单元
 
@@ -238,9 +348,19 @@ sudo systemctl reload caddy
 sudo systemctl status caddy --no-pager
 ```
 
-如果 Caddy 原本已在运行，`enable --now` 不会重启它，随后用 `reload` 加载新配置。实际域名解析生效后，Caddy 会自动申请 HTTPS 证书。
+如果 Caddy 原本已在运行，`enable --now` 不会重启它，随后用 `reload` 加载新配置。`sanzencho.com` 的 A 记录已指向 `47.108.228.238`；在安全组已放行 80 / 443 且 ICP 备案可用时，Caddy 会自动申请 HTTPS 证书。
 
-访问 `https://你的域名/`，确认证书有效。`http://` 访问应被重定向到 HTTPS。
+访问 `https://sanzencho.com/`，确认证书有效。`http://sanzencho.com/` 访问应被重定向到 HTTPS，公网健康检查应返回 `{"ok":true}`：
+
+```bash
+curl -fsS https://sanzencho.com/api/health
+```
+
+如果证书签发失败，优先检查 DNS A 记录、ECS 安全组和 `firewalld` 是否放行 80 / 443、以及 ICP 备案状态，然后查看 Caddy 日志：
+
+```bash
+sudo journalctl -u caddy -n 100 --no-pager
+```
 
 ## 六、启用备份定时器
 
@@ -266,18 +386,20 @@ sudo ls -lh /var/backups/sanzencho
 以下项目全部通过后，再对外公布地址：
 
 - [ ] `systemctl is-active sanzencho`、`systemctl is-active caddy`、`systemctl is-active sanzencho-backup.timer` 均为 active。
-- [ ] 本机 `curl -fsS http://127.0.0.1:5173/api/health` 返回 `{"ok":true}`，公网 `https://域名/api/health` 同样返回 `ok`。
-- [ ] 浏览器访问 HTTPS 地址，证书有效，HTTP 自动跳转 HTTPS。
+- [ ] 本机 `curl -fsS http://127.0.0.1:5173/api/health` 返回 `{"ok":true}`，公网 `https://sanzencho.com/api/health` 同样返回 `ok`。
+- [ ] `sanzencho.com` 的 A 记录指向 `47.108.228.238`，且该 ECS 的 ICP 备案已确认可用。
+- [ ] 浏览器访问 `https://sanzencho.com/`，证书有效，HTTP 自动跳转 HTTPS。
 - [ ] 用初始化的超级管理员登录，打开管理工具，能看到唯一账号与初始化审计记录。
 - [ ] 登录后浏览器的会话 Cookie 带 `Secure`、`HttpOnly`、`SameSite=Lax`。
-- [ ] 使用真实邮箱注册，能收到验证邮件；验证后能登录。
+- [ ] 使用真实邮箱注册，能通过 `smtpdm.aliyun.com:465`（SSL/TLS）收到验证邮件；验证后能登录。
 - [ ] 忘记密码能收到邮件，重置后旧密码失效，旧会话被撤销。
 - [ ] 登录后用两台设备或两个浏览器验证云端数据同步与个性设置同步。
-- [ ] `GET https://域名/api/dev/outbox` 返回 404。
+- [ ] `GET https://sanzencho.com/api/dev/outbox` 返回 404。
 - [ ] `sudo -u sanzencho ... backup.mjs --label manual` 能生成并校验一份备份；尝试恢复到临时目录验证可用。
-- [ ] 从公网无法直接访问 5173；云安全组与 UFW 只开放 SSH / 80 / 443。
+- [ ] 从公网无法直接访问 5173；阿里云安全组只开放 SSH / 80 / 443，若启用 `firewalld` 其规则与安全组一致。
 - [ ] 确认生产数据库中没有本地测试账号，也没有把本地 `data/` 复制上来。
 - [ ] Caddy 与 Node 访问日志中没有暴露 `.env`、数据库或认证令牌。
+- [ ] 阿里云邮件推送控制台中的发信域名、发信地址验证通过，SPF / DKIM（以及建议的 DMARC）已生效。
 
 SMTP 的真实投递、重置链接和 Cookie 只能在正式域名与正式邮件服务下完成最终验证；本地测试通过不等于这些项目已经完成。
 
@@ -417,7 +539,7 @@ sudo -u sanzencho bash -c 'umask 077; exec /usr/bin/node \
 
 ### 3. 监控建议
 
-- 使用外部监控每 1–5 分钟请求 `https://域名/api/health`，非 200 或超时告警。
+- 使用阿里云云监控站点监控或外部监控（如 Uptime Kuma、Healthchecks.io）每 1–5 分钟请求 `https://sanzencho.com/api/health`，非 200 或超时告警。
 - 监控 `systemctl is-active sanzencho`、`systemctl is-active caddy` 与 `systemctl is-active sanzencho-backup.timer`。
 - 查看 `journalctl -u sanzencho` 中的启动失败、迁移失败、5xx、邮件发送失败与异常登录。
 - 监控磁盘使用率、数据库与 WAL 增长、备份目录占用。
@@ -428,13 +550,15 @@ sudo -u sanzencho bash -c 'umask 077; exec /usr/bin/node \
 ## 十一、安全与维护清单
 
 - 生产只使用 HTTPS，Node 只监听 `127.0.0.1`，不直接开放 5173。
+- 阿里云 ECS 安全组是主要网络边界：只保留 SSH、80、443，定期检查是否有宽泛的 0.0.0.0/0 数据库端口或临时规则；如启用 `firewalld`，同步核对规则。
 - 不向公网暴露 `.env`、`data/`、数据库、备份、控制台日志或开发接口。
 - 生产保持 `DEV_MAILBOX=false`、`AUTH_RATE_LIMIT_DISABLED=false`，并验证反向代理后的客户端 IP。
+- `SMTP_PASS` 只保存在 `/etc/sanzencho/sanzencho.env`（`root:sanzencho`，`640`）；不要把真实值写入仓库、工单、聊天记录或命令历史。本部署不需要阿里云 AccessKey，不要额外创建或放到 ECS 上。
 - 设置强超级管理员密码并妥善保管；初始化命令不保存明文密码，也无法替代密码管理。
 - 使用 SSH 密钥登录，禁止 root 密码登录，定期安装系统与 Node.js 安全更新。
 - 定期执行 `npm audit --omit=dev --audit-level=high`，升级依赖后先跑完整测试。
 - 定期检查 `journalctl`、备份任务与磁盘空间，按要求完成恢复演练。
 - 管理工具中的禁用、角色调整、授权与初始化审计是账号治理依据；不要绕过管理流程直接修改生产数据库。
-- 不把本地测试账号、测试 SMTP、示例域名或开发凭据带入生产。
+- 不把本地测试账号、本地 SMTP 配置或开发凭据带入生产；生产只使用 `sanzencho.com` 与 `smtpdm.aliyun.com:465` 的正式配置。
 
 更完整的项目能力与已知限制见根目录 `README.md`。本指南只覆盖当前单实例 SQLite 部署，不代表已经具备高可用、横向扩展或持久邮件队列能力。
