@@ -100,6 +100,12 @@ test('浏览器 API 客户端集中封装认证与账号接口的路径、方法
   await client.modules.listRequests('pending');
   await client.modules.approveRequest('request/1', '同意');
   await client.modules.rejectRequest('request/2', '资料不足');
+  await client.admin.getOverview();
+  await client.admin.listUsers();
+  await client.admin.listAuditLogs(25);
+  await client.admin.updateUserRole('user/1', 'admin');
+  await client.admin.setUserDisabled('user/1', true);
+  await client.admin.setModulePermission('user/1', 'insights', true);
 
   assert.deepEqual(
     calls.map(({ path, init }) => `${init.method} ${path}`),
@@ -127,6 +133,12 @@ test('浏览器 API 客户端集中封装认证与账号接口的路径、方法
       'GET /api/admin/module-access/requests?status=pending',
       'POST /api/admin/module-access/requests/request%2F1/approve',
       'POST /api/admin/module-access/requests/request%2F2/reject',
+      'GET /api/admin/overview',
+      'GET /api/admin/users',
+      'GET /api/admin/audit-logs?limit=25',
+      'PATCH /api/admin/users/user%2F1/role',
+      'PATCH /api/admin/users/user%2F1/status',
+      'PATCH /api/admin/users/user%2F1/module-permissions/insights',
     ]
   );
   assert.deepEqual(JSON.parse(calls[0].init.body), { token: 'verify-token' });
@@ -142,6 +154,9 @@ test('浏览器 API 客户端集中封装认证与账号接口的路径、方法
   assert.deepEqual(JSON.parse(calls[19].init.body), { message: '申请说明' });
   assert.deepEqual(JSON.parse(calls[21].init.body), { note: '同意' });
   assert.deepEqual(JSON.parse(calls[22].init.body), { note: '资料不足' });
+  assert.deepEqual(JSON.parse(calls[26].init.body), { role: 'admin' });
+  assert.deepEqual(JSON.parse(calls[27].init.body), { disabled: true });
+  assert.deepEqual(JSON.parse(calls[28].init.body), { granted: true });
 });
 
 test('API 错误归一化为 ApiError；只有当前会话的 401 才触发认证失效回调', async () => {

@@ -37,7 +37,7 @@ test('账号级个性设置：规范化默认值、搜索/背景/模块顺序与
     focusDuration: 25,
     searchEngine: 'bing',
     background: { ...DEFAULT_BACKGROUND_PREFERENCES },
-    modules: { enabled: ['home', 'today', 'calendar', 'tasks', 'notes'] },
+    modules: { enabled: ['home', 'today', 'calendar', 'tasks', 'notes', 'admin'] },
     workbench: {
       widgets: [...DEFAULT_WORKBENCH_PREFERENCES.widgets],
       collapsed: false,
@@ -87,6 +87,7 @@ test('账号级个性设置：规范化默认值、搜索/背景/模块顺序与
     'calendar',
     'tasks',
     'notes',
+    'admin',
   ]);
   assert.deepEqual(normalizeSettings({ modules: { enabled: ['notes'] } }).modules.enabled, ['notes']);
   assert.equal(

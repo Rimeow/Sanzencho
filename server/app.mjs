@@ -12,6 +12,7 @@ import { openDatabase } from './db.mjs';
 import { assertMailConfig, createMailer } from './mailer.mjs';
 import { createAuthRouter, createSessionMiddleware } from './auth.mjs';
 import { createAccountRouter } from './account.mjs';
+import { createAdminRouter } from './admin.mjs';
 import {
   createAdminModuleAccessRouter,
   createModuleAccessRouter,
@@ -22,6 +23,7 @@ import { ServiceError } from './services/errors.mjs';
 import { createAuthService } from './services/auth-service.mjs';
 import { createAccountService } from './services/account-service.mjs';
 import { createModuleAccessService } from './services/module-access-service.mjs';
+import { createAdminService } from './services/admin-service.mjs';
 
 function originOf(req) {
   return `${req.protocol}://${req.get('host') || ''}`.toLowerCase();
@@ -128,7 +130,13 @@ export function createApp(options = {}) {
     db,
     catalog: options.moduleCatalog,
   });
+  const adminService = createAdminService({
+    db,
+    catalog: options.moduleCatalog,
+    moduleAccessService,
+  });
   app.locals.moduleAccessService = moduleAccessService;
+  app.locals.adminService = adminService;
 
   // 供 server.mjs 在监听后写入实际端口对应的地址；测试可直接传入 baseUrl
   app.locals.setBaseUrl = (value) => {
@@ -200,12 +208,21 @@ export function createApp(options = {}) {
 
   api.get('/health', (req, res) => res.json({ ok: true }));
 
-  const ctx = { config, db, mailer, authService, accountService, moduleAccessService };
+  const ctx = {
+    config,
+    db,
+    mailer,
+    authService,
+    accountService,
+    moduleAccessService,
+    adminService,
+  };
   api.use(createSessionMiddleware(ctx));
   api.use('/auth', createAuthRouter(ctx));
   api.use('/account', createAccountRouter(ctx));
   api.use('/modules', createModuleAccessRouter(ctx));
   api.use('/admin/module-access', createAdminModuleAccessRouter(ctx));
+  api.use('/admin', createAdminRouter(ctx));
 
   // 开发发件箱（显式 opt-in）：仅 config.devMailbox === true 且连接来自回环地址时可用。
   // 默认开发环境仍会写 email_outbox 并在控制台输出链接，但不再通过 HTTP 暴露任何原始令牌。

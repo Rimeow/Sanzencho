@@ -65,6 +65,7 @@ import {
 } from './backgrounds.js';
 import { initAccount } from './account.js';
 import { HOME_ENGINE_STORAGE_KEY, renderHomeView } from './home.js';
+import { renderAdminView } from './admin.js';
 import {
   mergeLegacyPreferences,
   normalizeSearchEngineId,
@@ -1048,6 +1049,7 @@ const VIEW_RENDERERS = Object.freeze({
   calendar: renderCalendarView,
   tasks: renderTasksView,
   notes: renderNotesView,
+  admin: renderAdminView,
 });
 
 function renderCurrentView() {
@@ -3940,8 +3942,13 @@ function handleWorkbenchOutsidePointerDown(event) {
 function renderModuleEditor() {
   const list = $('#modules-list');
   if (!list) return;
+  const editorCatalog = MODULE_CATALOG.filter(
+    (module) =>
+      !module.adminOnly ||
+      isModulePermitted(module, moduleAccessState.permissions, MODULE_CATALOG)
+  );
   renderModuleManager(list, {
-    catalog: MODULE_CATALOG,
+    catalog: editorCatalog,
     enabledIds: state.settings.modules.enabled,
     permissions: moduleAccessState.permissions,
     accessModules: moduleAccessState.modules,
@@ -4623,6 +4630,9 @@ function bindStaticEvents() {
 function init() {
   bindStaticEvents();
   applyWorkbenchPreferences();
+  window.requestAnimationFrame(() => {
+    $('#app')?.classList.add('is-workbench-ready');
+  });
   applyTheme();
   startBackgroundRotation();
   renderModuleNav();

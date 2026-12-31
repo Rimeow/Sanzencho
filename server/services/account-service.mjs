@@ -137,6 +137,16 @@ export function createAccountService({ db }) {
     const userRow = getUserById.get(userId);
     const passwordOk = userRow ? await verifyPassword(password, userRow.password_hash) : false;
     if (!passwordOk) throw new ServiceError(API_ERROR_CODES.INVALID_PASSWORD, '密码不正确');
+    if (userRow.role === 'super_admin') {
+      const activeSuperAdmins = db
+        .prepare(
+          "SELECT COUNT(*) AS c FROM users WHERE role = 'super_admin' AND disabled_at IS NULL"
+        )
+        .get().c;
+      if (activeSuperAdmins <= 1) {
+        throw new ServiceError(API_ERROR_CODES.FORBIDDEN, '至少保留一个可用的超级管理员账号');
+      }
+    }
 
     const accountEmail = String(userRow.email || '').toLowerCase();
     db.transaction(() => {

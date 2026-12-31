@@ -36,10 +36,12 @@ const TEST_CATALOG = Object.freeze([...MODULE_CATALOG, RESTRICTED_MODULE]);
 
 test('模块注册表：内置模块顺序、受限模块权限名、启停过滤与至少保留一个可用模块', () => {
   assert.deepEqual(MODULE_CATALOG.map((module) => module.id), [
-    'home', 'today', 'calendar', 'tasks', 'notes',
+    'home', 'today', 'calendar', 'tasks', 'notes', 'admin',
   ]);
   assert.equal(getModuleById('home')?.label, '主页');
+  assert.equal(getModuleById('admin')?.label, '管理工具');
   assert.equal(requiredModulePermission('home'), null);
+  assert.equal(requiredModulePermission('admin'), 'admin.access');
   assert.equal(requiredModulePermission(RESTRICTED_MODULE, TEST_CATALOG), 'module:insights');
   assert.equal(isModulePermitted(RESTRICTED_MODULE, [], TEST_CATALOG), false);
   assert.equal(isModulePermitted(RESTRICTED_MODULE, ['module:insights'], TEST_CATALOG), true);
@@ -55,13 +57,25 @@ test('模块注册表：内置模块顺序、受限模块权限名、启停过�
     ['notes', 'home'],
     '可见模块应保留已保存的顺序，而不是回到注册表顺序'
   );
+  assert.deepEqual(
+    getVisibleModules(['home', 'admin'], [], TEST_CATALOG).map((module) => module.id),
+    ['home'],
+    '普通用户看不到管理员模块'
+  );
+  assert.deepEqual(
+    getVisibleModules(['home', 'admin'], ['admin.access'], TEST_CATALOG).map((module) => module.id),
+    ['home', 'admin'],
+    '管理员可以启用管理员模块'
+  );
 
   // 已启用列表只剩下没有权限的受限模块时，回退到默认可用模块。
   assert.deepEqual(getVisibleModules(['insights'], [], TEST_CATALOG).map((module) => module.id), [
     'home', 'today', 'calendar', 'tasks', 'notes',
   ]);
   assert.deepEqual(getVisibleModules(['insights'], ['module:insights'], TEST_CATALOG).map((module) => module.id), ['insights']);
-  assert.deepEqual(getDefaultModuleIds(TEST_CATALOG), ['home', 'today', 'calendar', 'tasks', 'notes']);
+  assert.deepEqual(getDefaultModuleIds(TEST_CATALOG), [
+    'home', 'today', 'calendar', 'tasks', 'notes', 'admin',
+  ]);
 
   assert.equal(canDisableModule('insights', ['insights'], ['module:insights'], TEST_CATALOG), false);
   assert.equal(canDisableModule('home', ['home', 'today'], [], TEST_CATALOG), true);
@@ -78,7 +92,7 @@ test('模块偏好：默认全部内置模块，存储损坏回退，禁止通�
     },
   };
   const defaults = normalizeModulePreferences(null);
-  assert.deepEqual(defaults.enabled, ['home', 'today', 'calendar', 'tasks', 'notes']);
+  assert.deepEqual(defaults.enabled, ['home', 'today', 'calendar', 'tasks', 'notes', 'admin']);
   assert.deepEqual(loadModulePreferences(storage).enabled, defaults.enabled);
 
   const saved = saveModulePreferences({ enabled: ['notes', 'missing', 'home'] }, storage);
@@ -257,7 +271,7 @@ test('模块权限 HTTP 流程：登录后申请、重复申请幂等、管理�
   const adminSnapshot = await bob.get('/api/modules/access');
   assert.equal(adminSnapshot.status, 200);
   assert.equal(adminSnapshot.body.role, 'admin');
-  assert.deepEqual(adminSnapshot.body.permissions, ['module:insights']);
+  assert.deepEqual(adminSnapshot.body.permissions, ['admin.access', 'module:insights']);
   assert.equal(adminSnapshot.body.modules[0].granted, true);
 
   const pending = await bob.get('/api/admin/module-access/requests?status=pending');

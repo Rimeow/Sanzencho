@@ -302,7 +302,12 @@
           </button>
         </div>
       </header>
-      <div class="home-tools" role="group" aria-label="主页外观设置">
+      <div class="home-tools" role="group" aria-label="主页账号与外观设置">
+        <button type="button" class="icon-btn account-toggle home-tool home-account" id="home-account-toggle" aria-label="登录或注册" title="登录 / 注册">
+          <span class="account-avatar account-avatar--sm" id="home-account-avatar" aria-hidden="true">
+            <svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg>
+          </span>
+        </button>
         <button type="button" class="icon-btn theme-toggle home-tool" id="home-theme-toggle" data-theme-toggle aria-label="切换到深色主题" title="切换到深色主题">
           <svg class="icon icon-sun" aria-hidden="true"><use href="#i-sun"></use></svg>
           <svg class="icon icon-moon" aria-hidden="true"><use href="#i-moon"></use></svg>
@@ -316,6 +321,8 @@
 
     <!-- 右侧小工具栏（主页隐藏；今日 / 日历 / 待办 / 随记可见，可关闭、添加与收起至边框） -->
     <aside class="workbench" id="workbench" aria-label="小工具栏">
+      <div class="workbench-body">
+      <div class="workbench-body-inner">
       <header class="workbench-head">
         <div>
           <p class="eyebrow">WORKBENCH</p>
@@ -450,6 +457,8 @@
           <span>添加小工具</span>
         </button>
         <div class="workbench-add-menu" id="workbench-add-menu" role="group" aria-label="可添加的小工具" hidden></div>
+      </div>
+      </div>
       </div>
       <button type="button" class="workbench-expand" id="workbench-expand" aria-label="展开小工具栏" title="展开小工具栏" aria-controls="workbench-widgets" aria-expanded="false">
         <svg class="icon" aria-hidden="true"><use href="#i-chev-left"></use></svg>

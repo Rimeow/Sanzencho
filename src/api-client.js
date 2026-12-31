@@ -176,5 +176,30 @@ export function createApiClient(options = {}) {
       }),
   };
 
-  return { request, auth, account, modules };
+  const admin = {
+    getOverview: () => request('/api/admin/overview'),
+    listUsers: () => request('/api/admin/users'),
+    listAuditLogs: (limit = 50) =>
+      request(`/api/admin/audit-logs?limit=${encodeURIComponent(limit)}`),
+    updateUserRole: (userId, role) =>
+      request(`/api/admin/users/${encodeURIComponent(userId)}/role`, {
+        method: 'PATCH',
+        body: { role },
+      }),
+    setUserDisabled: (userId, disabled) =>
+      request(`/api/admin/users/${encodeURIComponent(userId)}/status`, {
+        method: 'PATCH',
+        body: { disabled },
+      }),
+    setModulePermission: (userId, moduleId, granted) =>
+      request(
+        `/api/admin/users/${encodeURIComponent(userId)}/module-permissions/${encodeURIComponent(moduleId)}`,
+        {
+          method: 'PATCH',
+          body: { granted },
+        }
+      ),
+  };
+
+  return { request, auth, account, modules, admin };
 }

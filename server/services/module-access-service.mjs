@@ -4,6 +4,7 @@
  */
 import crypto from 'node:crypto';
 import { API_ERROR_CODES } from '../../src/api-errors.js';
+import { isAdminRole } from '../../src/admin-catalog.js';
 import {
   MODULE_CATALOG,
   getModuleById,
@@ -11,10 +12,12 @@ import {
 } from '../../src/module-catalog.js';
 import { nowIso } from '../security.mjs';
 import { ServiceError } from './errors.mjs';
+import { createAdminAudit } from './admin-audit.mjs';
 
 const REQUEST_STATUSES = new Set(['pending', 'approved', 'rejected']);
 
 export function createModuleAccessService({ db, catalog = MODULE_CATALOG }) {
+  const audit = createAdminAudit(db);
   const getUser = db.prepare('SELECT id, role, email, display_name, disabled_at FROM users WHERE id = ?');
   const getGrant = db.prepare(
     'SELECT permission FROM module_permissions WHERE user_id = ? AND permission = ?'
@@ -77,18 +80,23 @@ export function createModuleAccessService({ db, catalog = MODULE_CATALOG }) {
 
   function requireAdmin(actorId) {
     const user = requireUser(actorId);
-    if (user.role !== 'admin') throw new ServiceError(API_ERROR_CODES.FORBIDDEN, '需要管理员权限');
+    if (!isAdminRole(user.role)) {
+      throw new ServiceError(API_ERROR_CODES.FORBIDDEN, '需要管理员权限');
+    }
     return user;
   }
 
   function restrictedModules() {
-    return catalog.filter((module) => requiredModulePermission(module, catalog) !== null);
+    return catalog.filter(
+      (module) => !module.adminOnly && requiredModulePermission(module, catalog) !== null
+    );
   }
 
   function effectivePermissions(user) {
     const permissions = new Set(listGrants.all(user.id).map((row) => row.permission));
     // 管理员天然拥有所有受限模块权限，无需给自己插入授权记录。
-    if (user.role === 'admin') {
+    if (isAdminRole(user.role)) {
+      permissions.add('admin.access');
       for (const module of restrictedModules()) {
         permissions.add(requiredModulePermission(module, catalog));
       }
@@ -145,7 +153,8 @@ export function createModuleAccessService({ db, catalog = MODULE_CATALOG }) {
     if (permission === null) return true;
     const user = getUser.get(userId);
     if (!user || user.disabled_at) return false;
-    if (user.role === 'admin') return true;
+    if (module.adminOnly) return isAdminRole(user.role);
+    if (isAdminRole(user.role)) return true;
     return Boolean(getGrant.get(user.id, permission));
   }
 
@@ -153,11 +162,14 @@ export function createModuleAccessService({ db, catalog = MODULE_CATALOG }) {
     const user = requireUser(userId);
     const module = getModuleById(moduleId, catalog);
     if (!module) throw new ServiceError(API_ERROR_CODES.NOT_FOUND, '模块不存在');
+    if (module.adminOnly) {
+      throw new ServiceError(API_ERROR_CODES.FORBIDDEN, '管理员模块仅管理员可用');
+    }
     const permission = requiredModulePermission(module, catalog);
     if (permission === null) {
       throw new ServiceError(API_ERROR_CODES.BAD_REQUEST, '该模块无需申请权限');
     }
-    if (user.role === 'admin' || getGrant.get(user.id, permission)) {
+    if (isAdminRole(user.role) || getGrant.get(user.id, permission)) {
       return { created: false, alreadyGranted: true, request: null };
     }
     const pending = getPendingRequest.get(user.id, module.id);
@@ -204,6 +216,17 @@ export function createModuleAccessService({ db, catalog = MODULE_CATALOG }) {
         upsertGrant.run(request.user_id, request.permission, actorId, now);
       }
       updateRequest.run(status, reviewNote, actorId, now, now, request.id);
+      audit.log({
+        actorId,
+        action: status === 'approved' ? 'module_request.approve' : 'module_request.reject',
+        targetUserId: request.user_id,
+        detail: {
+          requestId: request.id,
+          moduleId: request.module_id,
+          permission: request.permission,
+          reviewNote,
+        },
+      });
     })();
     return { request: toRequest(getRequestDetail.get(requestId)) };
   }

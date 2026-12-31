@@ -44,6 +44,15 @@ export const MODULE_CATALOG = Object.freeze([
     defaultEnabled: true,
     requiresApproval: false,
   }),
+  Object.freeze({
+    id: 'admin',
+    label: '管理工具',
+    icon: 'shield',
+    description: '用户、角色与权限管理',
+    defaultEnabled: true,
+    requiresApproval: false,
+    adminOnly: true,
+  }),
 ]);
 
 export const MODULE_IDS = Object.freeze(MODULE_CATALOG.map((module) => module.id));
@@ -54,7 +63,9 @@ export function getModuleById(moduleId, catalog = MODULE_CATALOG) {
 
 export function requiredModulePermission(moduleOrId, catalog = MODULE_CATALOG) {
   const module = typeof moduleOrId === 'string' ? getModuleById(moduleOrId, catalog) : moduleOrId;
-  if (!module || module.requiresApproval !== true) return null;
+  if (!module) return null;
+  if (module.adminOnly === true) return 'admin.access';
+  if (module.requiresApproval !== true) return null;
   return `module:${module.id}`;
 }
 

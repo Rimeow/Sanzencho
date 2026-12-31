@@ -115,10 +115,9 @@ function syncPresentation() {
 }
 
 function updateAccountButton() {
-  const toggle = $('#account-toggle');
-  const topAvatar = $('#account-avatar');
-  if (toggle) {
-    paintAvatar(topAvatar, currentUser);
+  const toggles = [$('#account-toggle'), $('#home-account-toggle')].filter(Boolean);
+  for (const toggle of toggles) {
+    paintAvatar(toggle.querySelector('.account-avatar'), currentUser);
     toggle.classList.toggle('is-authed', Boolean(currentUser));
     const pending = Boolean(
       currentUser &&
@@ -1583,9 +1582,11 @@ function flushPendingSync() {
 /* ------------------------------------------------------------------ */
 
 function bindEvents() {
-  $('#account-toggle')?.addEventListener('click', () => {
-    if (currentUser) openAccountCenter();
-    else openAuth('login');
+  $all('#account-toggle, #home-account-toggle').forEach((toggle) => {
+    toggle.addEventListener('click', () => {
+      if (currentUser) openAccountCenter();
+      else openAuth('login');
+    });
   });
 
   $('#settings-account-open')?.addEventListener('click', () => {
