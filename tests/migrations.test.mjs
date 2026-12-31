@@ -56,6 +56,8 @@ test('全新数据库自动应用 0001 基线并登记版本，第二次打开�
       'user_data',
       'email_outbox',
       'schema_migrations',
+      'module_permissions',
+      'module_access_requests',
     ]) {
       assert.ok(tables.includes(name), `新数据库应包含表 ${name}`);
     }
@@ -63,12 +65,16 @@ test('全新数据库自动应用 0001 基线并登记版本，第二次打开�
     const applied = db
       .prepare('SELECT version, name, checksum, applied_at FROM schema_migrations')
       .all();
-    assert.equal(applied.length, 1);
+    assert.equal(applied.length, 2);
     assert.equal(applied[0].version, 1);
     assert.equal(applied[0].name, '0001_initial.sql');
+    assert.equal(applied[1].version, 2);
+    assert.equal(applied[1].name, '0002_module_permissions.sql');
     assert.match(applied[0].checksum, /^[a-f0-9]{64}$/);
+    assert.match(applied[1].checksum, /^[a-f0-9]{64}$/);
     assert.ok(!Number.isNaN(Date.parse(applied[0].applied_at)));
-    firstAppliedAt = applied[0].applied_at;
+    assert.ok(!Number.isNaN(Date.parse(applied[1].applied_at)));
+    firstAppliedAt = applied.map((row) => row.applied_at);
     assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
   } finally {
     db.close();
@@ -76,9 +82,11 @@ test('全新数据库自动应用 0001 基线并登记版本，第二次打开�
 
   db = openDatabase(dbPath);
   try {
-    const applied = db.prepare('SELECT applied_at FROM schema_migrations').all();
-    assert.equal(applied.length, 1);
-    assert.equal(applied[0].applied_at, firstAppliedAt, '重复打开不应重新应用迁移');
+    const applied = db
+      .prepare('SELECT applied_at FROM schema_migrations ORDER BY version')
+      .all()
+      .map((row) => row.applied_at);
+    assert.deepEqual(applied, firstAppliedAt, '重复打开不应重新应用迁移');
     assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
   } finally {
     db.close();
@@ -129,7 +137,14 @@ test('已有的当前结构数据库没有迁移记录时，采用基线后保�
   const db = openDatabase(dbPath);
   try {
     const applied = db.prepare('SELECT version, name FROM schema_migrations').all();
-    assert.deepEqual(applied, [{ version: 1, name: '0001_initial.sql' }]);
+    assert.deepEqual(applied, [
+      { version: 1, name: '0001_initial.sql' },
+      { version: 2, name: '0002_module_permissions.sql' },
+    ]);
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS c FROM sqlite_master WHERE type = 'table' AND name = 'module_permissions'").get().c,
+      1
+    );
     assert.equal(db.prepare('SELECT COUNT(*) AS c FROM users').get().c, 1);
     assert.equal(
       db.prepare('SELECT display_name FROM users WHERE id = ?').get('legacy-user').display_name,

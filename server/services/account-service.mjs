@@ -145,6 +145,8 @@ export function createAccountService({ db }) {
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
       db.prepare('DELETE FROM one_time_tokens WHERE user_id = ?').run(userId);
       db.prepare('DELETE FROM user_data WHERE user_id = ?').run(userId);
+      db.prepare('DELETE FROM module_permissions WHERE user_id = ?').run(userId);
+      db.prepare('DELETE FROM module_access_requests WHERE user_id = ?').run(userId);
       // email_outbox 没有 user_id，只按小写收件邮箱关联（注册 / 忘记密码时已写入小写邮箱）。
       db.prepare('DELETE FROM email_outbox WHERE to_email = ?').run(accountEmail);
       db.prepare('DELETE FROM users WHERE id = ?').run(userId);

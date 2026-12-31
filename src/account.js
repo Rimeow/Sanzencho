@@ -378,6 +378,7 @@ async function onSubmitLogin(event) {
     if ($('#login-password')) $('#login-password').value = '';
     closeDialog($('#auth-dialog'));
     updateAccountUI();
+    notifySessionChange();
     hooks.toast('登录成功', 'success');
     await resolveAfterLogin();
   } catch (error) {
@@ -972,6 +973,13 @@ function clearSessionState() {
   closeDialog($('#account-dialog'));
   closeDialog($('#sync-choice-dialog'));
   updateAccountUI();
+  notifySessionChange();
+}
+
+function notifySessionChange() {
+  if (hooks && typeof hooks.onSessionChange === 'function') {
+    hooks.onSessionChange(currentUser);
+  }
 }
 
 function handleAuthExpired() {
@@ -1700,10 +1708,12 @@ async function restoreSession() {
       accountGeneration += 1;
       currentUser = result.user;
       updateAccountUI();
+      notifySessionChange();
       await resolveAfterLogin();
     } else {
       currentUser = null;
       updateAccountUI();
+      notifySessionChange();
     }
   } catch {
     // 账号服务不可用或离线时不阻断本地使用；顶部仍保留登录入口。

@@ -66,19 +66,32 @@ import {
 } from './backgrounds.js';
 import { initAccount } from './account.js';
 import { renderHomeView } from './home.js';
+import {
+  MODULE_CATALOG,
+  canDisableModule,
+  getModuleById,
+  getVisibleModules,
+  isModulePermitted,
+} from './module-catalog.js';
+import {
+  loadModulePreferences,
+  saveModulePreferences,
+  setModuleEnabled,
+} from './module-preferences.js';
+import {
+  renderModuleManager,
+  setModuleManagerStatus,
+} from './module-manager.js';
+import { createApiClient } from './api-client.js';
 
 /* ------------------------------------------------------------------ */
 /* 常量与模块级状态                                                     */
 /* ------------------------------------------------------------------ */
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const VIEW_TITLES = Object.freeze({
-  home: '主页',
-  today: '今日',
-  calendar: '日历',
-  tasks: '待办',
-  notes: '随记',
-});
+const VIEW_TITLES = Object.freeze(
+  Object.fromEntries(MODULE_CATALOG.map((module) => [module.id, module.label]))
+);
 const WEEKDAYS_MON_FIRST = Object.freeze(['一', '二', '三', '四', '五', '六', '日']);
 const FILTER_LABELS = Object.freeze({ all: '全部', today: '今天', open: '未完成', done: '已完成' });
 const FILTER_ORDER = Object.freeze(['all', 'today', 'open', 'done']);
@@ -150,12 +163,20 @@ let backgroundRotationTimer = null;
 let backgroundTransitionTimer = null;
 let appliedBackgroundKey = '';
 let account = null;
+const moduleApi = createApiClient({ timeoutMs: 15_000 });
+let modulePreferences = loadModulePreferences();
+let moduleAccessState = { permissions: [], modules: [] };
+let moduleAccessUserId = null;
+let moduleBusyId = null;
 
 let knownToday = todayStr(new Date());
 const initialYearMonth = getYearMonth(knownToday);
+const initialVisibleModules = getVisibleModules(modulePreferences.enabled, [], MODULE_CATALOG);
 
 const ui = {
-  view: 'home',
+  view: initialVisibleModules.some((module) => module.id === 'home')
+    ? 'home'
+    : initialVisibleModules[0]?.id || 'today',
   todayDate: knownToday,
   calendar: {
     year: initialYearMonth.year,
@@ -937,8 +958,43 @@ function applyAccountState(nextState) {
   syncNav();
 }
 
+function getVisibleModulesNow() {
+  return getVisibleModules(modulePreferences.enabled, moduleAccessState.permissions, MODULE_CATALOG);
+}
+
+function isViewAvailable(viewId) {
+  return getVisibleModulesNow().some((module) => module.id === viewId);
+}
+
+function getFallbackView() {
+  const visible = getVisibleModulesNow();
+  if (visible.some((module) => module.id === 'home')) return 'home';
+  return visible[0]?.id || 'today';
+}
+
+function renderModuleNav() {
+  const nav = $('#module-nav');
+  if (!nav) return;
+  const buttons = getVisibleModulesNow().map((module) => {
+    const children = [
+      icon(module.icon, 'nav-icon'),
+      h('span', { class: 'nav-label', text: module.label }),
+    ];
+    if (module.id === 'tasks') {
+      children.push(h('span', { class: 'nav-badge', id: 'nav-task-badge', hidden: true }));
+    }
+    return h(
+      'button',
+      { type: 'button', class: 'nav-item', dataset: { view: module.id } },
+      ...children
+    );
+  });
+  nav.replaceChildren(...buttons);
+  updateNavBadge();
+}
+
 function syncNav() {
-  const title = VIEW_TITLES[ui.view] || VIEW_TITLES.home;
+  const title = VIEW_TITLES[ui.view] || getModuleById(ui.view)?.label || VIEW_TITLES.home;
   const topbarView = $('#topbar-view');
   if (topbarView) topbarView.textContent = title;
   const app = $('#app');
@@ -957,16 +1013,19 @@ function scrollMainTop() {
   if (window.scrollY !== 0) window.scrollTo(0, 0);
 }
 
+const VIEW_RENDERERS = Object.freeze({
+  home: renderHomeView,
+  today: renderTodayView,
+  calendar: renderCalendarView,
+  tasks: renderTasksView,
+  notes: renderNotesView,
+});
+
 function renderCurrentView() {
   const root = $('#view-root');
   if (!root) return;
-  let viewNode;
-  if (ui.view === 'home') viewNode = renderHomeView();
-  else if (ui.view === 'calendar') viewNode = renderCalendarView();
-  else if (ui.view === 'tasks') viewNode = renderTasksView();
-  else if (ui.view === 'notes') viewNode = renderNotesView();
-  else viewNode = renderTodayView();
-  root.replaceChildren(viewNode);
+  const renderer = VIEW_RENDERERS[ui.view] || VIEW_RENDERERS.today;
+  root.replaceChildren(renderer());
   if (ui.view === 'notes') renderNotesHistoryBody();
 }
 
@@ -976,7 +1035,7 @@ function refreshAfterDataChange() {
 }
 
 function navigate(view) {
-  if (!VIEW_TITLES[view] || view === ui.view) return;
+  if (view === ui.view || !isViewAvailable(view)) return;
   if (ui.view === 'notes') flushNoteSave();
   ui.view = view;
   syncNav();
@@ -3580,6 +3639,22 @@ function updateNavBadge() {
 
 function jumpToDate(date) {
   if (!isValidDateStr(date)) return;
+  if (!isViewAvailable('today')) {
+    if (isViewAvailable('calendar')) {
+      const ym = getYearMonth(date);
+      ui.calendar.year = ym.year;
+      ui.calendar.month = ym.month;
+      ui.calendar.selectedDate = date;
+      if (ui.view === 'calendar') {
+        renderCurrentView();
+      } else {
+        navigate('calendar');
+      }
+      return;
+    }
+    toast('“今日”模块当前未显示，请在“编辑模块”中重新添加。', 'info');
+    return;
+  }
   if (ui.view === 'notes') flushNoteSave();
   ui.view = 'today';
   ui.todayDate = date;
@@ -3655,6 +3730,156 @@ function updateWorkbench() {
   updateSummary();
   updateUpcoming();
   updateNavBadge();
+}
+
+/* ------------------------------------------------------------------ */
+/* 模块栏自定义、模块权限与编辑弹窗                                     */
+/* ------------------------------------------------------------------ */
+
+function renderModuleEditor() {
+  const list = $('#modules-list');
+  if (!list) return;
+  renderModuleManager(list, {
+    catalog: MODULE_CATALOG,
+    enabledIds: modulePreferences.enabled,
+    permissions: moduleAccessState.permissions,
+    accessModules: moduleAccessState.modules,
+    authenticated: Boolean(account?.getCurrentUser()),
+    busyModuleId: moduleBusyId,
+  });
+}
+
+/** 应用模块偏好或权限变化；仅当前视图失效时才重新渲染视图，避免打断其他区域的输入。 */
+function applyModuleUiChange() {
+  const previousView = ui.view;
+  if (!isViewAvailable(ui.view)) {
+    if (ui.view === 'notes') flushNoteSave();
+    ui.view = getFallbackView();
+  }
+  renderModuleNav();
+  syncNav();
+  if (ui.view !== previousView) {
+    renderCurrentView();
+    scrollMainTop();
+  }
+  updateWorkbench();
+  renderModuleEditor();
+}
+
+async function refreshModuleAccessState(user = account?.getCurrentUser() || null) {
+  if (!user) {
+    moduleAccessUserId = null;
+    moduleBusyId = null;
+    moduleAccessState = { permissions: [], modules: [] };
+    applyModuleUiChange();
+    return;
+  }
+  const userId = user.id;
+  try {
+    const result = await moduleApi.modules.getAccess();
+    if ((account?.getCurrentUser()?.id || null) !== userId) return;
+    moduleAccessState = {
+      permissions: Array.isArray(result.permissions)
+        ? result.permissions.filter((permission) => typeof permission === 'string')
+        : [],
+      modules: Array.isArray(result.modules) ? result.modules : [],
+    };
+    moduleAccessUserId = userId;
+    applyModuleUiChange();
+  } catch (error) {
+    if ((account?.getCurrentUser()?.id || null) !== userId) return;
+    if (moduleAccessUserId !== userId) {
+      moduleAccessState = { permissions: [], modules: [] };
+      moduleAccessUserId = userId;
+      applyModuleUiChange();
+    }
+    if ($('#modules-dialog')?.open) {
+      setModuleManagerStatus(
+        $('#modules-status'),
+        error.message || '读取模块权限失败，请稍后重试。',
+        'error'
+      );
+    }
+  }
+}
+
+function openModuleManager() {
+  const dialog = $('#modules-dialog');
+  if (!dialog) return;
+  setModuleManagerStatus($('#modules-status'), '', 'info');
+  renderModuleEditor();
+  if (!dialog.open) {
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+  }
+  const user = account?.getCurrentUser();
+  if (user) refreshModuleAccessState(user);
+}
+
+function toggleModule(moduleId) {
+  const module = getModuleById(moduleId, MODULE_CATALOG);
+  if (!module) return;
+  const currentlyEnabled = modulePreferences.enabled.includes(moduleId);
+  if (!currentlyEnabled && !isModulePermitted(module, moduleAccessState.permissions, MODULE_CATALOG)) {
+    setModuleManagerStatus($('#modules-status'), `“${module.label}”需要管理员授权后才能添加。`, 'error');
+    return;
+  }
+  if (currentlyEnabled && !canDisableModule(moduleId, modulePreferences.enabled, moduleAccessState.permissions, MODULE_CATALOG)) {
+    setModuleManagerStatus($('#modules-status'), '至少需要保留一个可用模块。', 'error');
+    return;
+  }
+  const next = setModuleEnabled(
+    modulePreferences,
+    moduleId,
+    !currentlyEnabled,
+    MODULE_CATALOG,
+    moduleAccessState.permissions
+  );
+  if (next.enabled.length === modulePreferences.enabled.length && next.enabled.every((id, index) => id === modulePreferences.enabled[index])) {
+    setModuleManagerStatus($('#modules-status'), '模块栏未发生变化。', 'info');
+    return;
+  }
+  modulePreferences = saveModulePreferences(next);
+  applyModuleUiChange();
+  setModuleManagerStatus(
+    $('#modules-status'),
+    currentlyEnabled ? `已从左侧栏移除“${module.label}”。` : `已添加“${module.label}”到左侧栏。`,
+    'success'
+  );
+  const control = document.querySelector(`[data-module-toggle="${moduleId}"]`);
+  if (control) control.focus({ preventScroll: true });
+}
+
+async function requestModuleAccess(moduleId) {
+  const user = account?.getCurrentUser();
+  if (!user) {
+    setModuleManagerStatus($('#modules-status'), '请先登录账号后再申请模块权限。', 'error');
+    return;
+  }
+  if (moduleBusyId) return;
+  moduleBusyId = moduleId;
+  renderModuleEditor();
+  try {
+    const result = await moduleApi.modules.requestAccess(moduleId);
+    if ((account?.getCurrentUser()?.id || null) !== user.id) return;
+    await refreshModuleAccessState(user);
+    const module = getModuleById(moduleId, MODULE_CATALOG);
+    const label = module ? module.label : moduleId;
+    if (result && result.alreadyGranted) {
+      setModuleManagerStatus($('#modules-status'), `已拥有“${label}”的使用权限。`, 'success');
+    } else if (result && result.alreadyPending) {
+      setModuleManagerStatus($('#modules-status'), `“${label}”的权限申请已在等待管理员审核。`, 'info');
+    } else {
+      setModuleManagerStatus($('#modules-status'), `“${label}”的权限申请已提交，等待管理员审核。`, 'success');
+    }
+  } catch (error) {
+    if ((account?.getCurrentUser()?.id || null) === user.id) {
+      setModuleManagerStatus($('#modules-status'), error.message || '提交权限申请失败，请稍后重试。', 'error');
+    }
+  } finally {
+    moduleBusyId = null;
+    renderModuleEditor();
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -3968,7 +4193,7 @@ function afterStateReplaced() {
   ui.calendar = { year: ym.year, month: ym.month, selectedDate: knownToday };
   ui.taskFilter = 'all';
   ui.notesHistoryQuery = '';
-  if (!VIEW_TITLES[ui.view]) ui.view = 'home';
+  if (!isViewAvailable(ui.view)) ui.view = getFallbackView();
 
   applyTheme();
   focusResetFromSettings();
@@ -4066,8 +4291,21 @@ function handleGlobalKeydown(event) {
 }
 
 function bindStaticEvents() {
-  $all('.nav-item').forEach((btn) => {
-    btn.addEventListener('click', () => navigate(btn.dataset.view));
+  $('#module-nav')?.addEventListener('click', (event) => {
+    const button = event.target instanceof Element ? event.target.closest('.nav-item[data-view]') : null;
+    if (button) navigate(button.dataset.view);
+  });
+  $('#open-modules')?.addEventListener('click', openModuleManager);
+  $('#modules-list')?.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    const toggle = target.closest('[data-module-toggle]');
+    if (toggle) {
+      toggleModule(toggle.dataset.moduleToggle);
+      return;
+    }
+    const request = target.closest('[data-module-request]');
+    if (request && !request.disabled) requestModuleAccess(request.dataset.moduleRequest);
   });
 
   $all('[data-theme-toggle]').forEach((button) => {
@@ -4145,6 +4383,7 @@ function init() {
   bindStaticEvents();
   applyTheme();
   startBackgroundRotation();
+  renderModuleNav();
   focusInit();
   syncNav();
   renderCurrentView();
@@ -4154,7 +4393,9 @@ function init() {
     replaceLocalState: applyAccountState,
     flushLocalChanges: flushNoteSaveIfNeeded,
     toast,
+    onSessionChange: (user) => refreshModuleAccessState(user),
   });
+  renderModuleEditor();
 
   const now = new Date();
   knownToday = todayStr(now);

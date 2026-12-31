@@ -10,6 +10,7 @@
 
 ## 功能一览
 
+- **模块栏自定义与模块权限**：左侧栏底部新增「编辑模块」按钮，打开「编辑模块栏」弹窗后可自由添加或移除内置模块。更改立即生效并仅保存在本机；移除模块只隐藏侧栏入口，不删除日程、待办、随记等数据，至少保留一个当前可用模块。当前模块被移除时会自动切换到其他可用模块。模块元数据统一登记在 `src/module-catalog.js`，未来新增模块可标记 `requiresApproval: true`：未登录时显示锁定说明，登录后可提交权限申请，等待管理员审核，授权通过后才能添加到侧栏；管理员天然拥有所有受限模块权限。
 - **主页与网页搜索**：默认启动页为「主页」，左侧模块栏新增「主页」并置于「今日」之上。主页仅保留左侧导航，隐藏顶部栏与右侧工作台；中央展示横向排列的大型参禅町品牌组合（Logo 与文字块同一排，英文位于中文上方并水平居中，整体宽度约为中文的 80%）及下方搜索框；右上角提供亮暗模式切换和更换背景两个快捷按钮，与顶部栏按钮共用同一套主题、背景状态和弹窗。切换主题、手动选图或背景自动轮换时，旧背景通过独立固定图层以约 320ms 的透明度过渡淡出到新背景，快速连续切换会取消上一次计时；系统启用「减少动态效果」时跳过过渡。支持必应（默认）、百度、Google 三种搜索引擎，引擎选择器为自绘的磨砂下拉面板，含字母标记、域名与选中勾选，支持点击、方向键、Home / End、Enter / 空格和 Esc；空查询不跳转，搜索词经 URL 编码后在新标签页打开所选搜索引擎，引擎偏好独立保存在浏览器中。主页可通过 `renderHomeView({ shortcuts })` 接收 `{ label, url, description? }` 列表，为后续常用网址等扩展预留位置（仅允许 http / https 链接）。
 - **今日**：按时段问候、醒目的大号日期、前一天 / 后一天 / 回到今天切换，以及可直达任意日期的下拉月历（支持年份 / 月份下拉快速跳转，以及“明天 / 一周后 / 下个月”快捷入口）；「下一项日程」高亮卡片显示标题、时间、地点与状态（进行中 / 还有 N 分钟 / 已结束），每分钟自动刷新；当日时间线按开始时间排序，带类别色条、时间、地点、备注和编辑 / 删除按钮，查看今天时会显示当前时间线；今日待办支持回车快速添加、勾选完成、优先级、逾期提示、编辑与删除。
 - **日历**：周一起始的 42 格月历，支持上个月 / 下个月 / 回到本月，选中日期后下方展示当天的日程与待办，并可直接新增日程；单元格最多显示 2 条日程与未完成待办数量，超出部分显示 `+N`；支持方向键、Home / End、PageUp / PageDown 键盘操作。
@@ -105,11 +106,12 @@ npm test
 - `tests/store.test.mjs`：首次使用写入示例数据、已有数据不被覆盖、读写持久化、损坏 JSON 或非法结构回退、事件更新 / 删除持久化、专注时长累计、导入后重载、清空后保持为空并保留偏好、恢复示例数据、写入失败处理等。
 - `tests/account-core.test.mjs`：账号数据统计与判空、无基线二方合并、带基线的三方合并（一方修改、双方冲突、删除）、无效状态拒绝与脏条目清洗。
 - `tests/account.api.test.mjs`：通过真实监听端口的 Express 应用做 26 个后端集成测试，覆盖邮箱验证与 scrypt 存储、未验证邮箱重复注册防接管、登录 Cookie 属性、密码重置令牌一次性、多设备会话撤销、自定义头像上传与鉴权读取、资料 / 改密 / 注销级联与发件箱清理、数据版本冲突与跨用户隔离、导出、输入校验、Origin 校验、认证响应不返回令牌、开发发件箱显式开关与回环限制、限流与静态资源白名单（含目录穿越绕过回归）、数据库文件改名迁移；以及生产环境缺少 SMTP 时拒绝启动、SMTP 临时错误有界重试、注册 / 重发验证 / 忘记密码的 503 失败响应、失败时不泄露令牌且保留账号与旧令牌、永久认证错误不重试等邮件可靠性场景。
-- `tests/migrations.test.mjs`：由真实 SQLite 文件或内存连接验证全新数据库迁移到版本 1、已有数据库无损采用基线、重复启动幂等、多个迁移按编号执行、失败迁移整体回滚、CRLF / LF 校验和一致、已应用迁移被篡改时拒绝启动、数据库版本高于代码时拒绝启动、非法文件名和跳号拒绝执行。
-- `tests/api-client.test.mjs`：验证共享错误码目录完整且状态映射唯一、统一错误响应采用目录状态码、浏览器 API 客户端集中封装 18 个认证 / 账号接口的路径、方法、请求体、超时与 keepalive，401 仅在请求仍属于当前会话时触发认证失效回调，以及网络失败、超时和非 JSON 错误归一化。
+- `tests/migrations.test.mjs`：由真实 SQLite 文件或内存连接验证全新数据库迁移到最新版本 2、已有数据库无损采用基线并继续应用模块权限迁移、重复启动幂等、多个迁移按编号执行、失败迁移整体回滚、CRLF / LF 校验和一致、已应用迁移被篡改时拒绝启动、数据库版本高于代码时拒绝启动、非法文件名和跳号拒绝执行。
+- `tests/api-client.test.mjs`：验证共享错误码目录完整且状态映射唯一、统一错误响应采用目录状态码、浏览器 API 客户端集中封装 23 个认证 / 账号 / 模块权限接口的路径、方法、请求体、超时与 keepalive，401 仅在请求仍属于当前会话时触发认证失效回调，以及网络失败、超时和非 JSON 错误归一化。
 - `tests/home.test.mjs`：验证主页面向必应 / 百度 / Google 生成正确搜索地址、默认必应、空查询不跳转、查询内容不会被当作 URL 或额外参数注入；验证引擎偏好独立保存、未知值和存储异常安全回退到默认值。
+- `tests/modules.test.mjs`：验证模块注册表顺序、受限模块权限名与权限过滤、至少保留一个可用模块、模块偏好的默认值/损坏回退/持久化；通过真实 HTTP 服务验证登录申请、重复申请幂等、普通用户不能查看审核队列、管理员通过/拒绝、授权后权限即时生效、被拒后可重新申请及管理员自动拥有受限模块权限。
 
-测试基于 Node 内置 `node:test` 与 `node:assert/strict`，当前完整套件为 **92 项测试**（45 项核心 / 持久化测试 + 8 项账号数据合并测试 + 26 项账号 API 集成测试 + 7 项数据库迁移测试 + 4 项 API 契约与客户端测试 + 2 项主页搜索测试）。纯逻辑测试不需要浏览器；账号 API 测试在临时数据库上启动临时端口的测试服务，邮件失败场景使用注入的假 SMTP 通道，不会向真实收件人发信；迁移测试使用临时文件或内存数据库，均不接触真实的 `data/sanzencho.db`。
+测试基于 Node 内置 `node:test` 与 `node:assert/strict`，当前完整套件为 **95 项测试**（45 项核心 / 持久化测试 + 8 项账号数据合并测试 + 26 项账号 API 集成测试 + 7 项数据库迁移测试 + 4 项 API 契约与客户端测试 + 2 项主页搜索测试 + 3 项模块与权限测试）。纯逻辑测试不需要浏览器；账号 API 与模块权限测试在临时数据库上启动临时端口的测试服务，邮件场景使用注入的假 SMTP 通道，不会向真实收件人发信；迁移测试使用临时文件或内存数据库，均不接触真实的 `data/sanzencho.db`。
 
 ---
 
@@ -134,7 +136,9 @@ sanzencho-workbench/
 │   ├── db.mjs            # SQLite 打开、PRAGMA 与自动迁移入口
 │   ├── migrations.mjs    # 版本化迁移运行器：顺序、事务与校验和
 │   ├── migrations/
-│   │   └── 0001_initial.sql  # 当前数据库结构的基线迁移（版本 1）
+│   │   ├── 0001_initial.sql  # 基础数据库结构（版本 1）
+│   │   └── 0002_module_permissions.sql # 模块权限与管理员审批（版本 2）
+│   ├── module-access.mjs # 用户权限申请与管理员审核路由
 │   ├── http.mjs          # sendApiError 统一错误响应、限流器、Cookie 选项
 │   ├── mailer.mjs        # SMTP / 开发发件箱邮件
 │   ├── security.mjs      # scrypt 密码、令牌哈希、设备识别
@@ -142,7 +146,8 @@ sanzencho-workbench/
 │   └── services/
 │       ├── errors.mjs           # 服务层领域错误 ServiceError
 │       ├── auth-service.mjs     # 注册、验证、重发、登录、重置的业务与事务
-│       └── account-service.mjs  # 资料、头像、密码、会话、同步、导出与注销
+│       ├── account-service.mjs  # 资料、头像、密码、会话、同步、导出与注销
+│       └── module-access-service.mjs # 模块权限、申请、审核与 hasPermission 校验
 ├── index.html            # 单页应用外壳、内联 SVG 图标雪碧图、各原生 dialog 与账号弹窗
 ├── legal.html            # 用户协议与隐私政策基础文本
 ├── styles.css            # 设计令牌、布局、组件、账号界面、响应式与深色主题
@@ -158,6 +163,9 @@ sanzencho-workbench/
 │   ├── account-view.js   # 账号 DOM 基础工具、头像绘制与时间格式化
 │   ├── account.js        # 登录注册界面流程、账号中心、头像裁切、会话恢复与同步状态机
 │   ├── home.js           # 主页：大型品牌标识、网页搜索、引擎偏好与常用网址扩展位
+│   ├── module-catalog.js # 前后端共享模块注册表、权限名与可见模块计算
+│   ├── module-preferences.js # 本地模块启用偏好与至少一个模块的约束
+│   ├── module-manager.js # 模块栏编辑弹窗渲染、开关与权限申请状态
 │   └── app.js            # 视图装配、界面渲染、事件绑定、专注计时器、导入导出流程
 ├── tests/
 │   ├── core.test.mjs     # 核心逻辑单元测试
@@ -166,7 +174,8 @@ sanzencho-workbench/
 │   ├── account.api.test.mjs  # 账号 API 集成测试
 │   ├── migrations.test.mjs   # 数据库迁移与回滚测试
 │   ├── api-client.test.mjs   # 错误码目录与浏览器 API 客户端测试
-│   └── home.test.mjs         # 主页搜索地址与引擎偏好测试
+│   ├── home.test.mjs         # 主页搜索地址与引擎偏好测试
+│   └── modules.test.mjs      # 模块注册表、偏好与权限审批流程测试
 ├── resource/
 │   ├── BG/
 │   │   ├── Bright/       # 亮色模式背景原图（11 张）
@@ -180,6 +189,7 @@ sanzencho-workbench/
 ├── preview-backgrounds.png # 亮色模式氛围背景选择面板预览
 ├── preview-account.png   # 账号中心（桌面端）预览
 ├── preview-account-mobile.png # 账号中心（移动端）预览
+├── preview-modules.png   # 编辑模块栏弹窗（桌面端）预览
 ├── preview-notes.png     # 全部随记弹窗预览
 ├── preview-empty-states.png # 空状态贴纸预览
 └── README.md
@@ -228,6 +238,8 @@ sanzencho-workbench/
 
 主页搜索引擎偏好单独保存在 `sanzencho.home.engine.v1` 键下，取值为 `bing`、`baidu` 或 `google`，默认 `bing`；非法值或存储不可用时回退到必应。该偏好不会影响日程数据或备份。
 
+侧边栏模块偏好单独保存在 `sanzencho.modules.v1` 键下，结构为 `{ "enabled": ["home", "today", ...] }`。该偏好仅保存当前浏览器可见入口，不随备份或云同步上传，也不会删除任何业务数据；模块被移除后数据仍保留，重新添加即可继续查看。
+
 账号同步元数据保存在 `sanzencho.account.v1` 键下：`{ "userId": "...", "version": 6, "lastSyncAt": "...", "dirty": false }`。`sanzencho.account.owner.v1` 记录当前本机数据属于哪个账号，`sanzencho.account.base.v1` 保存最近一次成功同步的快照，作为三方合并的共同基线；它们与本地数据一样只保存在当前浏览器，可通过清空数据或注销后清理。登录凭证不在 `localStorage` 中保存：浏览器只持有服务端设置的 HttpOnly 会话 Cookie（`sanzencho_sid`），长期令牌与哈希只存在服务端会话表中。
 
 约定：
@@ -243,7 +255,7 @@ sanzencho-workbench/
 - **自动同步**：登录状态下，每次本地数据或主题设置变更都会标记 `dirty`，约 2 秒后携带当前 `version` 上传；请求带上 `baseVersion`，服务端版本不一致时返回 409 `SYNC_CONFLICT`，前端会重新读取云端快照并弹出冲突选择框，绝不静默覆盖。
 - **合并规则**：合并只在本机点击确认后执行。首次登录（无共同基线）时会保留双方独有记录，同一条记录（同一 ID，随记与专注为同一日期）以本机为准；发生同步冲突时会使用 `sanzencho.account.base.v1` 中的上一次同步快照做三方合并：只有一边修改/删除的记录采用该边的结果，两边都修改了同一条且内容不同时以云端为准，避免陈旧本机覆盖较新的云端数据；若缺少共同基线，则隐藏「合并」选项，只提供「使用云端数据 / 使用本机数据」两种整份选择。
 - **退出与再登录**：退出登录会移除同步元数据，但保留本机数据与账号归属；再次登录时若本机与云端都有数据，会重新让你选择。注销账号会立即删除云端账号、会话、令牌、云快照以及开发发件箱中该邮箱的记录，本机数据继续作为游客数据保留。
-- **后端持久化**：SQLite 默认位于 `data/sanzencho.db`，包含 `users`、`sessions`、`one_time_tokens`、`user_avatars`、`user_data` 与仅开发/测试使用的 `email_outbox`。数据库结构由 `server/migrations/` 中的版本化迁移管理，`schema_migrations` 表记录已应用版本与校验和。自定义头像原图经前端裁切压缩后以 BLOB 形式存入 `user_avatars`，只通过登录后的 `GET /api/account/avatar` 提供给本人；账号删除通过外键级联并显式清理关联表。生产环境部署时可替换为同结构的关系型数据库，但当前实现与测试均基于 SQLite。
+- **后端持久化**：SQLite 默认位于 `data/sanzencho.db`，包含 `users`、`sessions`、`one_time_tokens`、`user_avatars`、`user_data`、仅开发/测试使用的 `email_outbox`，以及模块权限相关的 `module_permissions`、`module_access_requests`。数据库结构由 `server/migrations/` 中的版本化迁移管理，`schema_migrations` 表记录已应用版本与校验和。自定义头像原图经前端裁切压缩后以 BLOB 形式存入 `user_avatars`，只通过登录后的 `GET /api/account/avatar` 提供给本人；账号删除通过外键级联并显式清理关联表。生产环境部署时可替换为同结构的关系型数据库，但当前实现与测试均基于 SQLite。
 - **账号导出**：`GET /api/account/export` 返回 `{ app: "sanzencho", version: 1, exportedAt, account, data, sync }`，在账号中心「数据与同步」点击导出即可下载 JSON；它不同于「设置与备份」中只包含本机状态的 `sanzencho.v1` 备份。
 
 ### 数据库版本与迁移
@@ -276,6 +288,7 @@ sanzencho-workbench/
 - API 契约与客户端：`src/api-errors.js` 是错误码与 HTTP 状态映射的唯一来源；服务端统一使用 `sendApiError`，服务层抛出的 `ServiceError` 在应用级错误处理中映射为同一响应结构。浏览器通过 `src/api-client.js` 调用接口，并使用同一份 `API_ERROR_CODES` 判断错误；页面不再直接拼接接口路径或自行解析 HTTP 错误。该方案覆盖错误与请求边界，目前尚未生成 OpenAPI 或 TypeScript 类型。
 - 服务层与路由：`server/auth.mjs`、`server/account.mjs` 只处理鉴权、校验、Cookie 和响应；注册与令牌时序、资料与密码事务、云同步冲突等规则集中在 `server/services/`。服务层不依赖 Express，可被后台任务、命令行或后续邮件队列复用。SQL 目前仍由服务层直接持有，尚未单独建立 Repository 或 ORM。
 - 账号前端：`src/account.js` 保留认证界面流程、账号中心和同步状态机；接口访问、同步元数据存储、DOM 基础工具已分别拆到 `api-client.js`、`account-storage.js`、`account-view.js`。`src/app.js` 提供 `getLocalState` / `replaceLocalState` / `flushLocalChanges` / `toast` 钩子并在 `persist()` 通知账号模块。每次异步同步与资料请求都会记录会话代号，退出/换账号后旧响应会被丢弃；拉取云端前后会先提交随记防抖写并检查本机编辑计数，若同步期间本机有修改就转为上传/冲突处理而不是覆盖；云端快照替换本机前会通过 `validateBackup` 重新校验、写入本地并重新渲染；所有账号界面元素通过 DOM API / `textContent` 构建。
+- 模块系统：`src/module-catalog.js` 是模块元数据与权限名 `module:<id>` 的共享来源，`src/module-preferences.js` 只保存本机可见入口，`src/module-manager.js` 渲染编辑弹窗中的开关和权限状态；`src/app.js` 的 `VIEW_RENDERERS` 负责把模块 ID 映射到实际页面渲染函数。新增模块时在注册表增加条目并在 `VIEW_RENDERERS` 注册渲染器；若设置 `requiresApproval: true`（建议同时 `defaultEnabled: false`），前端会自动显示授权/申请流程，`server/services/module-access-service.mjs` 会将其识别为受限模块。用户接口为 `GET /api/modules/access`、`POST /api/modules/:moduleId/access-request`；管理员接口为 `GET /api/admin/module-access/requests?status=pending|approved|rejected|all` 与 `POST /api/admin/module-access/requests/:id/approve|reject`。未来受限模块的业务接口必须调用 `moduleAccessService.hasPermission(userId, moduleId)` 做服务端强制校验，不能只依赖前端隐藏入口。
 - `index.html` 内联了一份 SVG 图标雪碧图（`<symbol>` + `<use>`），无任何外部图片、字体或脚本请求。
 - 布局：桌面端为带 14px 外边距的悬浮三栏（左侧导航 232px、中间主区域弹性、右侧工作台 312px），侧栏与右栏为 24px 圆角半透明面板，顶栏为 18px 圆角磨砂卡片；窄屏时左侧导航变为带外边距的悬浮圆角底部导航，右侧工作台依次堆叠到主内容下方；在 390px 宽度下无横向滚动。
 - 可访问性：语义化标签与 `aria-label`、`aria-pressed`、`aria-current`、`role="progressbar"`、`role="status"` 等属性；原生 `<dialog>` 的焦点约束；可见的 `:focus-visible` 样式；`prefers-reduced-motion` 下降低动画效果。
@@ -295,6 +308,7 @@ sanzencho-workbench/
 - 专注计时器在刷新或关闭页面后会重置（已完成的专注记录已经写入本地，不会丢失）；倒计时只在页面处于打开状态时运行，后台标签页的定时器可能被浏览器节流，但恢复时按绝对结束时间校准。
 - 待办与日程的删除、完成等即时操作没有「撤销」；批量恢复与清空有确认，但不能回滚，请依赖导出的 JSON 备份。
 - `src/app.js` 主界面装配与 `src/account.js` 的状态机仍较大，本轮只拆出依赖明确的 API、存储、视图工具与服务层；进一步拆分视图需要先引入明确的状态容器或控制器，当前未做全量前端重写。
+- 模块权限已具备服务端数据模型、用户申请、管理员审核 API 与前端状态渲染，但当前五个内置模块均无需授权，尚未加入实际受限业务模块，也还没有管理员审核界面；管理员可先通过 API 审核：`GET /api/admin/module-access/requests?status=pending`、`POST .../:id/approve`、`POST .../:id/reject`。
 - 导入文件大小上限为 2 MB，单份备份最多保留 5000 条日程、5000 项待办、2000 篇随记与 4000 天专注记录；超出上限的文件会被拒绝。
 - 随记保存内容是去掉回车归一化后的原文（包括换行），但导入备份时会对随记文本做首尾空白清理。
 - 没有内置日历订阅、提醒推送或通知权限请求；页面打开时「下一项日程」每分钟自动更新。

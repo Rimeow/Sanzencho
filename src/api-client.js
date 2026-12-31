@@ -155,5 +155,26 @@ export function createApiClient(options = {}) {
       request('/api/account/delete', { method: 'POST', body: { password } }),
   };
 
-  return { request, auth, account };
+  const modules = {
+    getAccess: () => request('/api/modules/access'),
+    requestAccess: (moduleId, message = '') =>
+      request(`/api/modules/${encodeURIComponent(moduleId)}/access-request`, {
+        method: 'POST',
+        body: { message },
+      }),
+    listRequests: (status = 'pending') =>
+      request(`/api/admin/module-access/requests?status=${encodeURIComponent(status)}`),
+    approveRequest: (requestId, note = '') =>
+      request(`/api/admin/module-access/requests/${encodeURIComponent(requestId)}/approve`, {
+        method: 'POST',
+        body: { note },
+      }),
+    rejectRequest: (requestId, note = '') =>
+      request(`/api/admin/module-access/requests/${encodeURIComponent(requestId)}/reject`, {
+        method: 'POST',
+        body: { note },
+      }),
+  };
+
+  return { request, auth, account, modules };
 }

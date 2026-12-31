@@ -95,6 +95,11 @@ test('浏览器 API 客户端集中封装认证与账号接口的路径、方法
   await client.account.getData();
   await client.account.putData(state, 3, { keepalive: true });
   await client.account.deleteAccount('Passw0rd!');
+  await client.modules.getAccess();
+  await client.modules.requestAccess('insights', '申请说明');
+  await client.modules.listRequests('pending');
+  await client.modules.approveRequest('request/1', '同意');
+  await client.modules.rejectRequest('request/2', '资料不足');
 
   assert.deepEqual(
     calls.map(({ path, init }) => `${init.method} ${path}`),
@@ -117,6 +122,11 @@ test('浏览器 API 客户端集中封装认证与账号接口的路径、方法
       'GET /api/account/data',
       'PUT /api/account/data',
       'POST /api/account/delete',
+      'GET /api/modules/access',
+      'POST /api/modules/insights/access-request',
+      'GET /api/admin/module-access/requests?status=pending',
+      'POST /api/admin/module-access/requests/request%2F1/approve',
+      'POST /api/admin/module-access/requests/request%2F2/reject',
     ]
   );
   assert.deepEqual(JSON.parse(calls[0].init.body), { token: 'verify-token' });
@@ -129,6 +139,9 @@ test('浏览器 API 客户端集中封装认证与账号接口的路径、方法
   assert.equal(calls[16].init.keepalive, true);
   assert.equal(calls[16].init.headers['Content-Type'], 'application/json');
   assert.deepEqual(JSON.parse(calls[16].init.body), { data: state, baseVersion: 3 });
+  assert.deepEqual(JSON.parse(calls[19].init.body), { message: '申请说明' });
+  assert.deepEqual(JSON.parse(calls[21].init.body), { note: '同意' });
+  assert.deepEqual(JSON.parse(calls[22].init.body), { note: '资料不足' });
 });
 
 test('API 错误归一化为 ApiError；只有当前会话的 401 才触发认证失效回调', async () => {

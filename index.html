@@ -55,6 +55,12 @@
       <path d="M6.2 10v9.3h11.6V10"/>
       <path d="M9.8 19.3v-4.6h4.4v4.6"/>
     </symbol>
+    <symbol id="i-modules" viewBox="0 0 24 24">
+      <rect x="3.5" y="3.5" width="7" height="7" rx="2"/>
+      <rect x="13.5" y="3.5" width="7" height="7" rx="2"/>
+      <rect x="3.5" y="13.5" width="7" height="7" rx="2"/>
+      <rect x="13.5" y="13.5" width="7" height="7" rx="2"/>
+    </symbol>
     <symbol id="i-chevron-down" viewBox="0 0 24 24">
       <path d="m7 9.5 5 5 5-5"/>
     </symbol>
@@ -212,7 +218,7 @@
       </div>
       <p class="brand-tagline">个人日程工作台</p>
 
-      <nav class="nav" aria-label="主导航">
+      <nav class="nav" id="module-nav" aria-label="主导航">
         <button type="button" class="nav-item is-active" data-view="home" aria-current="page">
           <svg class="icon nav-icon" aria-hidden="true"><use href="#i-home"></use></svg>
           <span class="nav-label">主页</span>
@@ -243,6 +249,13 @@
       </div>
 
       <div class="side-foot">
+        <button type="button" class="side-settings side-modules" id="open-modules" aria-label="编辑左侧模块栏">
+          <svg class="icon" aria-hidden="true"><use href="#i-modules"></use></svg>
+          <span class="side-settings-label">
+            <span class="label-wide">编辑模块</span>
+            <span class="label-narrow">模块</span>
+          </span>
+        </button>
         <button type="button" class="side-settings" id="open-settings" aria-label="打开设置与备份">
           <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>
           <span class="side-settings-label">
@@ -531,6 +544,30 @@
         <button type="submit" class="btn btn-primary" id="task-submit">保存待办</button>
       </footer>
     </form>
+  </dialog>
+
+  <!-- 模块栏编辑弹窗 -->
+  <dialog class="modal modal--modules" id="modules-dialog" aria-labelledby="modules-title">
+    <div class="modal-card modules-card">
+      <header class="modal-head">
+        <div>
+          <p class="eyebrow">SIDEBAR MODULES</p>
+          <h2 class="modal-title serif" id="modules-title">编辑模块栏</h2>
+        </div>
+        <button type="button" class="icon-btn" data-dialog-close aria-label="关闭弹窗">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </header>
+      <div class="form-body modules-body">
+        <p class="modules-lead">选择要显示在左侧栏的模块。更改会立即生效；移除仅隐藏入口，不会删除日程、待办、随记等数据，并且至少保留一个可用模块。</p>
+        <p class="modules-status" id="modules-status" role="status" hidden></p>
+        <div class="modules-list" id="modules-list"></div>
+        <p class="modules-footnote">未来新增的模块会自动出现在这里；需要管理员授权的模块可在登录后直接提交权限申请。</p>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" class="btn btn-primary" data-dialog-close>完成</button>
+      </footer>
+    </div>
   </dialog>
 
   <!-- 设置与数据弹窗 -->
