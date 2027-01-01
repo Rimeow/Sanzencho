@@ -39,6 +39,10 @@
     })();
   </script>
   <link rel="stylesheet" href="./styles.css">
+
+  <!-- sanzencho-design:styles:start -->
+  <link rel="stylesheet" href="./src/design/overrides.css" data-sanzencho-design="styles">
+  <!-- sanzencho-design:styles:end -->
 </head>
 <body>
   <!-- 内联 SVG 图标库（无任何外链资源） -->
@@ -254,10 +258,6 @@
 
       <div class="side-spacer"></div>
 
-      <div class="side-mascot" aria-hidden="true">
-        <img src="./resource/SQ/SQ1.webp" alt="" width="512" height="512" loading="lazy" decoding="async" draggable="false">
-      </div>
-
       <div class="side-foot">
         <button type="button" class="side-settings side-modules" id="open-modules" aria-label="编辑左侧模块栏">
           <svg class="icon" aria-hidden="true"><use href="#i-modules"></use></svg>
@@ -275,6 +275,11 @@
         </button>
       </div>
     </aside>
+
+    <!-- 独立贴纸层：与模块栏 DOM 分离，浮于“编辑模块”按钮上方，便于后续单独绑定点击交互 -->
+    <div class="side-sticker" id="side-sticker" data-side-sticker="sq" role="img" aria-label="SQ 贴纸">
+      <img src="./resource/SQ/SQ1.webp" alt="" width="512" height="512" loading="lazy" decoding="async" draggable="false">
+    </div>
 
     <!-- 中间主内容 -->
     <div class="main" id="main-pane">
@@ -1131,5 +1136,9 @@
   <div class="toast-region" id="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
 
   <script type="module" src="./src/app.js"></script>
+
+  <!-- sanzencho-design:runtime:start -->
+  <script type="module" src="./src/design/runtime.js" data-sanzencho-design="runtime"></script>
+  <!-- sanzencho-design:runtime:end -->
 </body>
 </html>

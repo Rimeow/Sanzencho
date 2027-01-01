@@ -113,20 +113,28 @@ export function renderHomeView(options = {}) {
   const content = element('div', 'home-content');
 
   const brand = element('div', 'home-brand');
-  const mark = element('div', 'home-mark');
-  mark.setAttribute('aria-hidden', 'true');
-  mark.appendChild(icon('#i-logo', 'home-mark-svg'));
-  const copy = element('div', 'home-brand-copy');
-  const kicker = element('p', 'home-kicker');
-  kicker.setAttribute('aria-hidden', 'true');
-  for (const letter of 'SANZENCHO') {
-    kicker.appendChild(element('span', 'home-kicker-letter', letter));
-  }
-  const title = element('h1', 'home-title serif', '参禅町');
+  const title = element('h1', 'home-brand-logo');
   title.id = 'home-title';
-  const tagline = element('p', 'home-tagline', '静心搜索，安放今天。');
-  copy.append(kicker, title, tagline);
-  brand.append(mark, copy);
+  const logo = document.createElement('img');
+  logo.className = 'home-logo';
+  logo.src = './resource/Logo/Sanzencho%20LOGO2.png';
+  logo.alt = '参禅町 Sanzencho';
+  logo.width = 2172;
+  logo.height = 724;
+  logo.decoding = 'async';
+  logo.draggable = false;
+  title.appendChild(logo);
+  const tagline = element('p', 'home-tagline');
+  const taglineArt = document.createElement('img');
+  taglineArt.className = 'home-tagline-art';
+  taglineArt.src = './resource/Logo/Magic.png';
+  taglineArt.alt = '愿你的「身边」，总有幸福的「魔法」。';
+  taglineArt.width = 1715;
+  taglineArt.height = 146;
+  taglineArt.decoding = 'async';
+  taglineArt.draggable = false;
+  tagline.appendChild(taglineArt);
+  brand.append(title, tagline);
 
   const form = element('form', 'home-search');
   form.id = 'home-search-form';

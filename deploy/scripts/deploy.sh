@@ -36,7 +36,7 @@ usage() {
 用法：sudo bash deploy/scripts/deploy.sh <版本标签>
 
 示例：
-  sudo bash deploy/scripts/deploy.sh v1.1.0
+  sudo bash deploy/scripts/deploy.sh v1.2.0
 
 该脚本用于已上线服务器的后续发布，会短暂停止服务：
   1. 拉取指定 Git 标签到新的 releases 目录、安装生产依赖并编译 better-sqlite3
@@ -45,7 +45,7 @@ usage() {
   4. 运行数据库迁移
   5. 原子切换 current 软链接，重启服务并检查 /api/health
 
-可通过同名环境变量覆盖（例如 sudo env SANZENCHO_HEALTH_URL=... bash deploy/scripts/deploy.sh v1.1.0）：
+可通过同名环境变量覆盖（例如 sudo env SANZENCHO_HEALTH_URL=... bash deploy/scripts/deploy.sh v1.2.0）：
   SANZENCHO_APP_ROOT      默认 /opt/sanzencho
   SANZENCHO_ENV_FILE      默认 /etc/sanzencho/sanzencho.env
   SANZENCHO_BACKUP_DIR    默认 /var/backups/sanzencho
@@ -102,7 +102,7 @@ fi
 
 REF="$1"
 if [[ ! "$REF" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
-  die "版本标签格式无效。建议使用类似 v1.1.0 的 Git 标签，不接受空格或路径字符。"
+  die "版本标签格式无效。建议使用类似 v1.2.0 的 Git 标签，不接受空格或路径字符。"
 fi
 
 for required in git curl systemctl runuser readlink date sed tail mktemp make g++; do

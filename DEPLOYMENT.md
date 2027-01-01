@@ -192,10 +192,10 @@ getenforce
 
 ## 二、获取首个 release
 
-下面的示例使用当前功能的发布标签 `v1.1.0`。如果仓库最新标签不同，请替换变量中的标签。
+下面的示例使用当前功能的发布标签 `v1.2.0`。如果仓库最新标签不同，请替换变量中的标签。
 
 ```bash
-RELEASE_TAG="v1.1.0"
+RELEASE_TAG="v1.2.0"
 RELEASE="$(date -u +%Y%m%dT%H%M%SZ)-${RELEASE_TAG}"
 
 sudo git clone --depth 1 --branch "$RELEASE_TAG" \
@@ -457,8 +457,8 @@ SMTP 的真实投递、重置链接和 Cookie 只能在正式域名与正式邮�
 3. 为该提交打版本标签并推送：
 
    ```bash
-   git tag -a v1.1.0 -m "Sanzencho v1.1.0"
-   git push origin v1.1.0
+   git tag -a v1.2.0 -m "Sanzencho v1.2.0"
+   git push origin v1.2.0
    ```
 
 当前 CI 工作流由 `main` 推送与 Pull Request 触发；打标签前要确认该提交本身已经在 CI 中通过。
@@ -466,7 +466,7 @@ SMTP 的真实投递、重置链接和 Cookie 只能在正式域名与正式邮�
 ### 2. 在服务器上发布
 
 ```bash
-sudo bash /opt/sanzencho/current/deploy/scripts/deploy.sh v1.1.0
+sudo bash /opt/sanzencho/current/deploy/scripts/deploy.sh v1.2.0
 ```
 
 脚本会按顺序执行：
@@ -495,7 +495,7 @@ sudo bash /opt/sanzencho/current/deploy/scripts/deploy.sh v1.1.0
 
 ```bash
 sudo env SANZENCHO_HEALTH_URL=http://127.0.0.1:5174/api/health \
-  bash /opt/sanzencho/current/deploy/scripts/deploy.sh v1.1.0
+  bash /opt/sanzencho/current/deploy/scripts/deploy.sh v1.2.0
 ```
 
 脚本使用 `https://github.com/Rimeow/Sanzencho.git`。如果仓库改为私有，需为 root 配置部署密钥，并通过 `SANZENCHO_REPO_URL` 指向可拉取的地址。
