@@ -181,9 +181,17 @@ function updateAccountDataPanel() {
 }
 
 function updateAccountUI() {
+  updatePageTitle();
   updateAccountButton();
   updateAccountHeader();
   updateAccountDataPanel();
+}
+
+function updatePageTitle() {
+  const displayName =
+    currentUser && typeof currentUser.displayName === 'string' ? currentUser.displayName.trim() : '';
+  const nextTitle = displayName ? `参禅町 「${displayName}」` : '参禅町';
+  if (document.title !== nextTitle) document.title = nextTitle;
 }
 
 /* ------------------------------------------------------------------ */

@@ -884,7 +884,7 @@ function emptyState({ variant = 'timeline', title, text, actions = [], compact =
     { class: `empty-state${compact ? ' empty-state--compact' : ''}` },
     image ? chibiImage(image, 'empty-art empty-art--chibi') : emptyArt(variant),
     h('h3', { class: 'empty-title', text: title }),
-    h('p', { class: 'empty-text', text }),
+    text ? h('p', { class: 'empty-text', text }) : null,
     actions.length ? h('div', { class: 'empty-actions' }, actions) : null
   );
 }
@@ -1736,19 +1736,23 @@ function renderTodayView() {
         ' 件待办尚未完成。'
       );
 
+  const heroGreeting = isToday
+    ? h('h1', { class: 'hero-greeting' }, `${greeting}！`)
+    : h(
+        'h1',
+        { class: 'hero-greeting' },
+        `${greeting}！`,
+        h('span', {
+          class: 'greeting-tail',
+          text: `这是 ${formatMonthDay(viewed)} 的一页。`,
+        })
+      );
+
   const heroCopy = h(
     'div',
     { class: 'hero-copy' },
     heroTopline,
-    h(
-      'h1',
-      { class: 'hero-greeting' },
-      `${greeting}，`,
-      h('span', {
-        class: 'greeting-tail',
-        text: isToday ? '把今天过得从容一点。' : `这是 ${formatMonthDay(viewed)} 的一页。`,
-      })
-    ),
+    heroGreeting,
     heroSub
   );
 
@@ -1855,9 +1859,7 @@ function renderTodayView() {
     timelineBody = emptyState({
       variant: 'timeline',
       title: isToday ? '今天还没有日程' : '这一天还没有日程',
-      text: isToday
-        ? '给今天定下第一件想做的事，剩下的时间慢慢展开。'
-        : '把想做的事安排进来，或者先享受一段留白。',
+      text: isToday ? '' : '把想做的事安排进来，或者先享受一段留白。',
       image: 'SQ10',
       actions: [
         createButton({
@@ -1935,10 +1937,11 @@ function renderTodayView() {
         { class: 'task-list' },
         boardTasks.map((task) => buildTaskItem(task, { context: 'today' }))
       )
-    : emptyInline(
-        isToday ? '今天还没有待办，写下一件小事开始吧。' : '这一天没有到期的待办。',
-        'SQ7'
-      );
+    : emptyState({
+        variant: 'tasks',
+        title: isToday ? '今天还没有待办' : '这一天没有到期的待办',
+        image: 'SQ7',
+      });
 
   const overdueInBoard = isToday ? boardTasks.filter((task) => isTaskOverdue(task, knownToday)).length : 0;
   const overdueNote =
@@ -2086,11 +2089,7 @@ function renderCalendarView() {
         { class: 'page-title-row' },
         h('h1', { class: 'page-title', text: '日历' }),
         chibiImage('SQ6', 'page-title-art')
-      ),
-      h('p', {
-        class: 'page-lead',
-        text: '以月为单位回望与安排。点击任意日期，查看当天的日程与待办，或直接为它新增日程。',
-      })
+      )
     ),
     h(
       'div',
@@ -2363,11 +2362,7 @@ function renderTasksView() {
       'div',
       { class: 'page-head-copy' },
       h('p', { class: 'eyebrow', text: 'TASKS' }),
-      h('h1', { class: 'page-title', text: '待办' }),
-      h('p', {
-        class: 'page-lead',
-        text: '把脑海里的事情放到这里，按到期与优先级一件件完成。未完成、到期更近、优先级更高的排在前面。',
-      })
+      h('h1', { class: 'page-title', text: '待办' })
     ),
     h(
       'div',
@@ -2404,8 +2399,7 @@ function renderTasksView() {
   const toolbar = h(
     'div',
     { class: 'tasks-toolbar' },
-    filterTabs,
-    h('span', { class: 'tasks-sort-note', text: '未完成在前 · 到期越近越前 · 优先级高在前' })
+    filterTabs
   );
 
   const overdueBanner =
@@ -2439,7 +2433,7 @@ function renderTasksView() {
   let panelBody;
   if (filtered.length === 0) {
     let title = '还没有待办';
-    let text = '把想做的事写下来，给今天一个轻盈的开始。';
+    let text = '';
     let emptyImage = 'SQ13';
     let actions = [
       createButton({
@@ -2452,7 +2446,7 @@ function renderTasksView() {
 
     if (activeFilter === 'today') {
       title = '今天没有到期的待办';
-      text = '可以给自己留一点空白，或者添加一件今天想完成的小事。';
+      text = '';
       emptyImage = 'SQ15';
       actions = [
         createButton({
@@ -2466,7 +2460,7 @@ function renderTasksView() {
     } else if (activeFilter === 'open') {
       if (state.tasks.length === 0) {
         title = '还没有待办';
-        text = '把想做的事写下来，给今天一个轻盈的开始。';
+        text = '';
       } else {
         title = '未完成列表是空的';
         text = '所有待办都已完成，做得很好。可以休息一下，或添加新的计划。';
@@ -2483,7 +2477,7 @@ function renderTasksView() {
       }
     } else if (activeFilter === 'done') {
       title = '还没有已完成的待办';
-      text = '完成一件小事后，它会带着安静的划痕出现在这里。';
+      text = '';
       emptyImage = 'SQ16';
       actions = [
         createButton({ label: '查看未完成', className: 'btn btn-ghost', onClick: () => setTaskFilter('open') }),
@@ -3427,7 +3421,6 @@ function renderNotesView() {
   const sheetFoot = h(
     'div',
     { class: 'note-foot' },
-    h('span', { text: '随写随存 · 切换日期或视图前会先写入本地' }),
     h('span', { id: 'note-count', class: 'note-count', text: `${chars} 字` })
   );
 
