@@ -50,7 +50,7 @@ export function createMemoryStorage(initial = {}) {
  * @param {object} options
  * @param {Storage} options.storage 必填，需实现 getItem / setItem
  * @param {string} [options.key='sanzencho.v1']
- * @param {() => object} [options.seed] 首次打开或数据损坏时生成状态；默认使用相对今天的示例数据
+ * @param {() => object} [options.seed] 首次打开或数据损坏时生成状态；默认使用相对今天的欢迎模板
  */
 export function createStore(options = {}) {
   const { storage, key = STORAGE_KEY, seed } = options || {};
@@ -72,7 +72,7 @@ export function createStore(options = {}) {
 
   /**
    * 载入状态：
-   * - 键不存在：调用 seed 生成示例数据并写入，状态 'seeded'；
+   * - 键不存在：调用 seed 生成初始模板并写入，状态 'seeded'；
    * - 数据有效：读取并规范化，绝不覆盖用户数据，状态 'loaded'；
    * - JSON 损坏或结构非法：回退到 seed 并修复存储，状态 'recovered'。
    */

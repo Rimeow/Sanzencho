@@ -2,10 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createMemoryStorage, createStore, STORAGE_KEY } from '../src/store.js';
-import { createSeedState } from '../src/seed.js';
+import { createSampleState } from '../src/seed.js';
 import {
   STORAGE_KEY as CORE_STORAGE_KEY,
-  addDays,
   createEmptyState,
   deleteEvent,
   getFocusForDate,
@@ -182,7 +181,7 @@ test('合法 JSON 但结构非法时同样安全回退', () => {
   }
 });
 
-test('默认 seed：生成相对今天的完整示例数据，且二次加载不会覆盖', () => {
+test('默认 seed：首次启动只生成一个注册提醒日程和一个待办，且二次加载不会覆盖', () => {
   const storage = createMemoryStorage();
   const store = createStore({ storage });
   const state = store.load();
@@ -192,26 +191,18 @@ test('默认 seed：生成相对今天的完整示例数据，且二次加载不
   assert.equal(state.version, 1);
   assert.deepEqual(state.settings, normalizeSettings());
 
-  // 至少 5 条日程，分布在今天 / 明天 / 后天
-  assert.ok(state.events.length >= 5);
-  const dates = new Set(state.events.map((event) => event.date));
-  assert.ok(dates.has(today));
-  assert.ok(dates.has(addDays(today, 1)));
-  assert.ok(dates.has(addDays(today, 2)));
-  for (const event of state.events) {
-    assert.ok(event.title.length > 0);
-    assert.ok(event.start < event.end);
-  }
-
-  // 6 条待办：含今天到期、已逾期与已完成
-  assert.equal(state.tasks.length, 6);
-  assert.ok(state.tasks.some((task) => !task.done && task.dueDate === today));
-  assert.ok(state.tasks.some((task) => !task.done && task.dueDate && task.dueDate < today));
-  assert.ok(state.tasks.some((task) => task.done));
-
-  // 今天一条随记、今天 50 分钟专注记录
-  assert.ok(typeof state.notes[today] === 'string' && state.notes[today].length > 0);
-  assert.deepEqual(state.focus[today], { minutes: 50, sessions: 2 });
+  // 仅有一个引导注册的模板日程与一个待办，不再是完整示例数据。
+  assert.equal(state.events.length, 1);
+  assert.equal(state.events[0].date, today);
+  assert.ok(state.events[0].start < state.events[0].end);
+  assert.match(state.events[0].title, /注册/);
+  assert.match(state.events[0].note, /注册/);
+  assert.equal(state.tasks.length, 1);
+  assert.equal(state.tasks[0].dueDate, today);
+  assert.equal(state.tasks[0].done, false);
+  assert.match(state.tasks[0].title, /注册/);
+  assert.deepEqual(state.notes, {});
+  assert.deepEqual(state.focus, {});
 
   // 再次打开：从存储读取，绝不重新生成
   const store2 = createStore({
@@ -227,8 +218,8 @@ test('默认 seed：生成相对今天的完整示例数据，且二次加载不
 
 test('示例数据每次生成都是独立对象（可安全修改）', () => {
   const fixedNow = new Date(2026, 11, 29, 14, 0, 0);
-  const first = createSeedState(fixedNow);
-  const second = createSeedState(fixedNow);
+  const first = createSampleState(fixedNow);
+  const second = createSampleState(fixedNow);
   assert.deepEqual(first, second);
   assert.notEqual(first, second);
   assert.notEqual(first.events, second.events);

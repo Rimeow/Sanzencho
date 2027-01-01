@@ -10,7 +10,12 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { createApp, isLoopbackAddress, resolvePublicPath } from '../server/app.mjs';
+import {
+  createApp,
+  isLoopbackAddress,
+  resolvePublicPath,
+  resolveStaticCacheControl,
+} from '../server/app.mjs';
 import { resolveConfig } from '../server/config.mjs';
 import { openDatabase } from '../server/db.mjs';
 import { createEmptyState, normalizeSettings } from '../src/core.js';
@@ -72,11 +77,11 @@ async function startMailboxApp(overrides = {}) {
 }
 
 /** 向真实监听端口发送原始 HTTP 请求（不经过 fetch/URL 对 ".." 的规范化），用于路径绕过回归测试。 */
-function rawHttpRequest(baseUrl, rawPath, method = 'GET') {
+function rawHttpRequest(baseUrl, rawPath, method = 'GET', headers = {}) {
   const url = new URL(baseUrl);
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { host: url.hostname, port: Number(url.port), method, path: rawPath },
+      { host: url.hostname, port: Number(url.port), method, path: rawPath, headers },
       (res) => {
         let text = '';
         res.setEncoding('utf8');
@@ -1290,11 +1295,14 @@ test('基本安全：密码规则、错误 Origin 403 BAD_ORIGIN、JSON 错误�
   assert.equal(health.status, 200);
   assert.deepEqual(health.body, { ok: true });
 
-  // 静态资源 + 安全头 + no-store
+  // 静态资源 + 安全头 + 分级缓存
   const home = await c.get('/');
   assert.equal(home.status, 200);
   assert.match(home.headers.get('content-type'), /text\/html/);
-  assert.match(home.headers.get('cache-control'), /no-store/);
+  assert.equal(home.headers.get('cache-control'), resolveStaticCacheControl('index.html'));
+  assert.equal(home.headers.get('cache-control'), 'no-cache');
+  assert.ok(home.headers.get('etag'));
+  assert.ok(home.headers.get('last-modified'));
   assert.equal(home.headers.get('x-content-type-options'), 'nosniff');
   assert.ok(home.headers.get('referrer-policy'));
   assert.ok(home.headers.get('x-frame-options'));
@@ -1305,7 +1313,18 @@ test('基本安全：密码规则、错误 Origin 403 BAD_ORIGIN、JSON 错误�
   const core = await c.get('/src/core.js');
   assert.equal(core.status, 200);
   assert.match(core.headers.get('content-type'), /javascript/);
-  assert.match(core.headers.get('cache-control'), /no-store/);
+  assert.equal(core.headers.get('cache-control'), 'public, max-age=0, must-revalidate');
+  assert.ok(core.headers.get('etag'));
+  assert.ok(core.headers.get('last-modified'));
+  const coreNotModified = await rawHttpRequest(h.baseUrl, '/src/core.js', 'GET', {
+    'If-None-Match': core.headers.get('etag'),
+  });
+  assert.equal(coreNotModified.status, 304);
+  assert.equal(coreNotModified.body, '');
+  const coreNotModifiedSince = await rawHttpRequest(h.baseUrl, '/src/core.js', 'GET', {
+    'If-Modified-Since': core.headers.get('last-modified'),
+  });
+  assert.equal(coreNotModifiedSince.status, 304);
 
   // 公开白名单中的其他合法静态文件（与 E: 项目中的实际文件一致）
   for (const [p, typePattern] of [
@@ -1320,8 +1339,21 @@ test('基本安全：密码规则、错误 Origin 403 BAD_ORIGIN、JSON 错误�
     const r = await c.get(p);
     assert.equal(r.status, 200, `${p} 应返回 200，实际 ${r.status}`);
     assert.match(r.headers.get('content-type'), typePattern, `${p} content-type`);
-    assert.match(r.headers.get('cache-control'), /no-store/, `${p} cache-control`);
+    const relativePath = p === '/' ? 'index.html' : p.replace(/^\//, '');
+    assert.equal(
+      r.headers.get('cache-control'),
+      resolveStaticCacheControl(relativePath),
+      `${p} cache-control`
+    );
+    assert.ok(r.headers.get('etag'), `${p} 应有 ETag`);
   }
+  assert.equal(resolveStaticCacheControl('src/core.js'), 'public, max-age=0, must-revalidate');
+  assert.equal(resolveStaticCacheControl('styles.css'), 'public, max-age=0, must-revalidate');
+  assert.equal(
+    resolveStaticCacheControl('resource/BG/ready/bright/KURO_e012a.webp'),
+    'public, max-age=604800, stale-while-revalidate=86400'
+  );
+  assert.equal(resolveStaticCacheControl('preview-desktop.png'), 'public, max-age=604800, stale-while-revalidate=86400');
   // 带查询串的合法静态路径仍可访问
   const coreWithQuery = await c.get('/src/core.js?v=1');
   assert.equal(coreWithQuery.status, 200);
@@ -1949,7 +1981,14 @@ test('静态资源 allowlist 回归：拒绝 .. / 编码穿越 / 反斜杠 / 服
   for (const rawPath of allowedRawPaths) {
     const r = await rawHttpRequest(base, rawPath);
     assert.equal(r.status, 200, `${rawPath} 应返回 200，实际 ${r.status}`);
-    assert.match(String(r.headers['cache-control']), /no-store/, `${rawPath} 应 no-store`);
+    const resolvedPath = resolvePublicPath(rawPath);
+    assert.equal(resolvedPath.ok, true);
+    assert.equal(
+      r.headers['cache-control'],
+      resolveStaticCacheControl(resolvedPath.relativePath),
+      `${rawPath} 应使用对应的静态资源缓存策略`
+    );
+    assert.ok(r.headers.etag, `${rawPath} 应返回 ETag`);
   }
   // 合法内容确实是对应文件（不是被 404 文本顶替）
   const home = await rawHttpRequest(base, '/');

@@ -56,7 +56,7 @@ import {
   createBackup,
   validateBackup,
 } from './core.js';
-import { createSeedState } from './seed.js';
+import { createSampleState, createSeedState, WELCOME_EVENT_ID } from './seed.js';
 import { createStore, createMemoryStorage } from './store.js';
 import {
   BACKGROUND_SETS,
@@ -89,6 +89,7 @@ import {
 import {
   WORKBENCH_WIDGET_CATALOG,
   getWorkbenchWidgetById,
+  normalizeWorkbenchWidgetIds,
 } from './workbench-catalog.js';
 import {
   renderWorkbenchTools,
@@ -1556,9 +1557,14 @@ function buildNextCard(viewedDate, events, isToday, nowMin) {
 }
 
 function buildEventCard(event) {
+  const showRegisterCta =
+    event.id === WELCOME_EVENT_ID && !account?.getCurrentUser?.();
   return h(
     'article',
-    { class: `event-card cat-${event.category}`, dataset: { eventId: event.id, start: event.start } },
+    {
+      class: `event-card cat-${event.category}${showRegisterCta ? ' is-welcome-template' : ''}`,
+      dataset: { eventId: event.id, start: event.start },
+    },
     h('span', { class: 'event-stripe', 'aria-hidden': 'true' }),
     h(
       'div',
@@ -1578,7 +1584,24 @@ function buildEventCard(event) {
       event.location
         ? h('p', { class: 'event-meta' }, icon('pin'), h('span', { text: event.location }))
         : null,
-      event.note ? h('p', { class: 'event-note', text: event.note }) : null
+      event.note ? h('p', { class: 'event-note', text: event.note }) : null,
+      showRegisterCta
+        ? h(
+            'div',
+            { class: 'event-welcome-action' },
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-primary btn-sm event-welcome-button',
+                'aria-label': '注册账号，开启云端同步',
+                onclick: () => account?.openAuth?.('register'),
+              },
+              icon('user'),
+              h('span', { text: '注册账号' })
+            )
+          )
+        : null
     ),
     h(
       'div',
@@ -3811,6 +3834,7 @@ function applyWorkbenchPreferences() {
   renderWorkbenchTools(root, {
     widgetIds: state.settings.workbench.widgets,
     collapsed,
+    onReorder: reorderWorkbenchWidgets,
   });
   const app = $('#app');
   if (app) app.classList.toggle('is-workbench-collapsed', collapsed);
@@ -3818,6 +3842,20 @@ function applyWorkbenchPreferences() {
     workbenchAddMenuOpen = false;
     setWorkbenchAddMenuVisibility(root, false);
   }
+}
+
+function reorderWorkbenchWidgets(nextOrder) {
+  const normalized = normalizeWorkbenchWidgetIds(nextOrder, WORKBENCH_WIDGET_CATALOG);
+  const current = state.settings.workbench.widgets;
+  if (normalized.length === current.length && normalized.every((id, index) => id === current[index])) {
+    return;
+  }
+  state.settings.workbench = {
+    ...state.settings.workbench,
+    widgets: normalized,
+  };
+  persist();
+  applyWorkbenchPreferences();
 }
 
 function setWorkbenchAddMenuOpen(open, options = {}) {
@@ -4372,7 +4410,7 @@ function requestRestoreSample() {
     iconName: 'reset',
     onConfirm: () => {
       cancelPendingNoteSave();
-      state = createSeedState(new Date());
+      state = createSampleState(new Date());
       const saved = persist();
       afterStateReplaced();
       closeDialog($('#settings-dialog'));
@@ -4662,7 +4700,7 @@ function init() {
 
   if (store.getLoadStatus() === 'recovered') {
     toast(
-      '本地数据曾损坏或格式无效，已自动恢复为示例内容。如有备份，可在“设置与备份”中导入。',
+      '本地数据曾损坏或格式无效，已自动恢复为初始提示内容。如有备份，可在“设置与备份”中导入。',
       'error',
       { duration: 6500 }
     );

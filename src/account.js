@@ -29,6 +29,7 @@ import {
   paintAvatar,
   setText,
 } from './account-view.js';
+import { stripSeedItems } from './seed.js';
 
 const SYNC_DEBOUNCE_MS = 1_800;
 const SYNC_RETRY_MS = 15_000;
@@ -1223,6 +1224,19 @@ async function resolveAfterLogin() {
     const cloud = await api.account.getData();
     if (!active()) return;
     hooks.flushLocalChanges?.();
+    // 未登录时看到的是首次启动模板（或旧示例）。新账号首次登录时只保留用户自己创建的内容，
+    // 不让「注册提醒」日程/待办成为账号默认数据。
+    const beforeCleanup = hooks.getLocalState();
+    const cleaned = stripSeedItems(beforeCleanup);
+    if (cleaned !== beforeCleanup) {
+      suppressSync = true;
+      try {
+        hooks.replaceLocalState(cleaned);
+      } finally {
+        suppressSync = false;
+      }
+      localRevision = 0;
+    }
     const local = hooks.getLocalState();
     const owner = loadLocalOwner();
     if (owner && owner !== userId) {

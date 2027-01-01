@@ -101,6 +101,25 @@ export function resolvePublicPath(originalUrl) {
   return { ok: false, status: 404 };
 }
 
+const STATIC_IMAGE_EXTENSIONS = new Set(['.webp', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico']);
+
+/**
+ * 静态资源分级缓存：
+ * - HTML / 文档：每次协商缓存，确保发布后立即拿到新入口；
+ * - JS / CSS：可使用缓存副本但必须带 ETag 重新验证，未变化时返回 304；
+ * - 图片：7 天内直接命中浏览器缓存，过期后允许先用旧图并后台刷新。
+ */
+export function resolveStaticCacheControl(relativePath) {
+  const normalized = String(relativePath || '').replace(/\\/g, '/').toLowerCase();
+  if (normalized === 'index.html' || normalized === 'legal.html' || normalized === 'readme.md') {
+    return 'no-cache';
+  }
+  if (STATIC_IMAGE_EXTENSIONS.has(path.extname(normalized))) {
+    return 'public, max-age=604800, stale-while-revalidate=86400';
+  }
+  return 'public, max-age=0, must-revalidate';
+}
+
 export function createApp(options = {}) {
   const config = resolveConfig(options);
   // 在打开数据库和监听端口之前拒绝生产环境缺少 SMTP 的配置。
@@ -278,17 +297,15 @@ export function createApp(options = {}) {
       return res.status(404).type('text/plain; charset=utf-8').send(NOT_FOUND_TEXT);
     }
 
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
+    res.setHeader('Cache-Control', resolveStaticCacheControl(resolved.relativePath));
     return res.sendFile(
       resolved.relativePath,
       {
         root: ROOT_DIR,
         dotfiles: 'deny',
         cacheControl: false,
-        etag: false,
-        lastModified: false,
+        etag: true,
+        lastModified: true,
         acceptRanges: false,
       },
       (err) => {

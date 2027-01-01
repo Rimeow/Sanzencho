@@ -192,10 +192,10 @@ getenforce
 
 ## 二、获取首个 release
 
-下面的示例使用包含本指南、目标环境模板与原生模块编译步骤的发布标签 `v1.0.2`。如果仓库最新标签不同，请替换变量中的标签。
+下面的示例使用当前功能的发布标签 `v1.1.0`。如果仓库最新标签不同，请替换变量中的标签。
 
 ```bash
-RELEASE_TAG="v1.0.2"
+RELEASE_TAG="v1.1.0"
 RELEASE="$(date -u +%Y%m%dT%H%M%SZ)-${RELEASE_TAG}"
 
 sudo git clone --depth 1 --branch "$RELEASE_TAG" \
@@ -508,7 +508,7 @@ sudo env SANZENCHO_HEALTH_URL=http://127.0.0.1:5174/api/health \
 - 确认服务与备份均正常后再结束维护窗口。
 - 上一次发布目录与部署前备份先保留，确认稳定后再按保留策略清理。
 
-前端无构建步骤且当前静态资源使用 `no-store`，浏览器刷新即可拿到新静态文件；但后端代码更新仍须切换版本并重启服务，统一使用部署脚本即可。
+前端无构建步骤；静态资源现在使用分级浏览器缓存：HTML 每次协商（`no-cache`），CSS / JS 通过 ETag 与 Last-Modified 在未变化时返回 304，图片使用 7 天缓存并带 `stale-while-revalidate`。发布后浏览器刷新仍会拿到新的入口与代码，后端更新仍需切换版本并重启服务，统一使用部署脚本即可。
 
 ## 九、回滚
 

@@ -1,10 +1,79 @@
 /**
- * 参禅町 Sanzencho · 首次打开的示例数据
+ * 参禅町 Sanzencho · 首次启动的模板提示与手动恢复用的完整示例数据
  * 所有日期都相对“今天”生成，按本地时区计算，不依赖 toISOString 截取日期。
  */
 import { addDays, formatDate, normalizeSettings, STATE_VERSION } from './core.js';
 
+export const SEED_EVENT_ID_PREFIX = 'evt-seed-';
+export const SEED_TASK_ID_PREFIX = 'task-seed-';
+export const WELCOME_EVENT_ID = `${SEED_EVENT_ID_PREFIX}welcome`;
+export const WELCOME_TASK_ID = `${SEED_TASK_ID_PREFIX}welcome`;
+
+export function isSeedEventId(id) {
+  return typeof id === 'string' && id.startsWith(SEED_EVENT_ID_PREFIX);
+}
+
+export function isSeedTaskId(id) {
+  return typeof id === 'string' && id.startsWith(SEED_TASK_ID_PREFIX);
+}
+
+/**
+ * 移除首次启动模板和历史示例数据，只保留用户自己创建的内容。
+ * 首次登录空账号时用它阻止欢迎模板被上传为账号日程；没有任何示例项时返回原对象。
+ */
+export function stripSeedItems(state) {
+  if (!state || typeof state !== 'object') return state;
+  const events = Array.isArray(state.events) ? state.events : [];
+  const tasks = Array.isArray(state.tasks) ? state.tasks : [];
+  const remainingEvents = events.filter((event) => !isSeedEventId(event && event.id));
+  const remainingTasks = tasks.filter((task) => !isSeedTaskId(task && task.id));
+  if (remainingEvents.length === events.length && remainingTasks.length === tasks.length) {
+    return state;
+  }
+  return { ...state, events: remainingEvents, tasks: remainingTasks };
+}
+
+/**
+ * 默认 seed：未登录首次启动只生成一个注册提醒日程和一个待办。
+ * 这些条目的 ID 都带种子前缀，登录空账号时会被移除，不会成为新账号的默认日程。
+ */
 export function createSeedState(now = new Date()) {
+  const safeNow = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+  const today = formatDate(safeNow);
+  const createdAt = safeNow.toISOString();
+
+  return {
+    version: STATE_VERSION,
+    settings: normalizeSettings(),
+    events: [
+      {
+        id: WELCOME_EVENT_ID,
+        title: '注册账号，让日程跟着你',
+        date: today,
+        start: '09:00',
+        end: '09:30',
+        category: 'other',
+        location: '账号与云同步',
+        note: '当前是未登录体验模式，内容只保存在这台设备。注册并登录后，日程、待办、随记与专注记录可以同步到云端，换设备也能继续使用。',
+      },
+    ],
+    tasks: [
+      {
+        id: WELCOME_TASK_ID,
+        title: '注册账号，开启云端同步',
+        dueDate: today,
+        priority: 'medium',
+        done: false,
+        createdAt,
+      },
+    ],
+    notes: {},
+    focus: {},
+  };
+}
+
+/** 「恢复示例数据」使用的完整示例内容；它不是首次启动的默认 seed。 */
+export function createSampleState(now = new Date()) {
   const safeNow = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
   const today = formatDate(safeNow);
   const tomorrow = addDays(today, 1);
